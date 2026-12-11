@@ -1,0 +1,27 @@
+# Virtual environment
+.venv/
+
+# Dataset
+data/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+
+# Experiment results
+runs/
+checkpoints/
+
+# Environment variables
+.env
+
+# IDE
+.vscode/
