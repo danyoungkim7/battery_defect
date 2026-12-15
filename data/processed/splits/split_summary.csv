@@ -1,0 +1,4 @@
+split,Normal,Pollution,Damaged,Mixed,Total,Ratio (%)
+Train,674,702,177,519,2072,69.07
+Validation,180,149,40,114,483,16.1
+Test,146,149,33,117,445,14.83
