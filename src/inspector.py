@@ -44,6 +44,18 @@ class BatteryInspector:
         self.padding = data_cfg.get('padding', 0.05)
         self.model = load_trained_model(ckpt_dir, self.device)
         self.model.eval()
+        self.warmup()
+
+    @torch.inference_mode()
+    def warmup(self, n=3):
+        """첫 요청이 느린 문제(GPU 커널 준비·메모리 할당)를 서버 시작 때 미리 치른다.
+        학원 GPU 측정: 예열 전 요청의 첫 사진 200~450ms, 이후 사진 17~77ms."""
+        h, w = self.size
+        x = torch.zeros(1, 3, h, w, device=self.device)
+        for _ in range(n):
+            self.model(x)
+        if self.device.type == 'cuda':
+            torch.cuda.synchronize()
 
     def preprocess(self, roi_rgb):
         """학습 때와 같은 전처리: PIL bilinear resize → 0~1 float → CHW"""
