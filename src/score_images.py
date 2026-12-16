@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import torch
+import yaml
 from torch.utils.data import DataLoader
 
 SRC_DIR = Path(__file__).resolve().parent
@@ -67,8 +68,10 @@ def main():
     parser.add_argument('--exp', default='roi_unet_224_bce_dice')
     parser.add_argument('--split', default='validation',
                         choices=['train', 'validation', 'test'])
-    parser.add_argument('--size', type=int, default=224)
-    parser.add_argument('--padding', type=float, default=0.05)
+    parser.add_argument('--size', type=int, nargs='+',
+                        help='입력 크기. 생략하면 checkpoints/<exp>/config.yaml 값 (없으면 224)')
+    parser.add_argument('--padding', type=float,
+                        help='ROI 여백. 생략하면 config 값 (없으면 0.05)')
     parser.add_argument('--batch-size', type=int, default=8)
     parser.add_argument('--version', default='', help="splits 버전 접미사. 예: '_v2'")
     parser.add_argument('--allow-test', action='store_true',
@@ -79,6 +82,17 @@ def main():
         sys.exit('Test split은 최종 평가에서만 씁니다. 정말이면 --allow-test를 붙이세요.')
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+    # 입력 크기와 ROI 여백은 학습 때와 같아야 한다 → 학습 config에서 읽는다
+    cfg_path = PROJECT_ROOT / 'checkpoints' / args.exp / 'config.yaml'
+    data_cfg = yaml.safe_load(cfg_path.read_text(encoding='utf-8'))['data'] if cfg_path.exists() else {}
+    if args.size is None:
+        args.size = data_cfg.get('size', 224)
+    elif len(args.size) == 1:
+        args.size = args.size[0]
+    if args.padding is None:
+        args.padding = data_cfg.get('padding', 0.05)
+    print(f'입력 크기: {args.size}, ROI 여백: {args.padding}')
 
     df = pd.read_csv(SPLIT_DIR / f'{args.split}{args.version}.csv', keep_default_na=False)
     dataset = BatteryROIDataset(df, IMAGE_DIR, LABEL_DIR,

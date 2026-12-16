@@ -32,6 +32,7 @@ PROJECT_ROOT = SRC_DIR.parent
 sys.path.insert(0, str(SRC_DIR))
 
 from models import build_model  # noqa: E402
+from dataset import to_hw  # noqa: E402
 from roi_dataset import BatteryROIDataset  # noqa: E402
 from training import calculate_metrics  # noqa: E402
 
@@ -50,7 +51,9 @@ def load_split(split, version, size, padding, limit=None):
     if limit:
         df = df.groupby('is_normal', group_keys=False).head(limit // 2).reset_index(drop=True)
 
-    cache_path = CACHE_DIR / f'{split}{version}_{size}_pad{padding}.pt'
+    height, width = to_hw(size)
+    size_tag = str(height) if height == width else f'{height}x{width}'
+    cache_path = CACHE_DIR / f'{split}{version}_{size_tag}_pad{padding}.pt'
     if not limit and cache_path.exists():
         cache = torch.load(cache_path, weights_only=True)
         if cache['names'] == df['image_name'].tolist():
@@ -59,8 +62,8 @@ def load_split(split, version, size, padding, limit=None):
         print(f'[cache] {cache_path.name} 내용이 split과 달라서 다시 만듭니다.')
 
     dataset = BatteryROIDataset(df, IMAGE_DIR, LABEL_DIR, size=size, padding=padding)
-    images = torch.empty((len(df), 3, size, size), dtype=torch.uint8)
-    masks = torch.empty((len(df), 1, size, size), dtype=torch.uint8)
+    images = torch.empty((len(df), 3, height, width), dtype=torch.uint8)
+    masks = torch.empty((len(df), 1, height, width), dtype=torch.uint8)
     start = time.time()
     for i in range(len(df)):
         image, mask = dataset[i]

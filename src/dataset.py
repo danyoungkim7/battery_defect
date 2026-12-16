@@ -26,18 +26,31 @@ def create_mask(label_path):
     return np.array(mask)
 
 
+def to_hw(size):
+    """size: 정수(정사각형) 또는 [높이, 너비] → (높이, 너비)"""
+
+    if isinstance(size, int):
+        return size, size
+
+    height, width = size
+    return int(height), int(width)
+
+
 def preprocess(image, mask, size=224):
+
+    height, width = to_hw(size)
 
     image = Image.fromarray(image)
     mask = Image.fromarray(mask)
 
+    # PIL의 resize는 (너비, 높이) 순서
     image = image.resize(
-        (size, size),
+        (width, height),
         Image.Resampling.BILINEAR
     )
 
     mask = mask.resize(
-        (size, size),
+        (width, height),
         Image.Resampling.NEAREST
     )
 
