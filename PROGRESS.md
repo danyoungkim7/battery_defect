@@ -28,7 +28,8 @@
 - [x] 깃허브 Private 저장소 만들고 push (`danyoungkim7-cell/battery_defect`)
 - [x] **1단계:** EXP 03 Validation 이미지별 점수 추출 (`src/score_images.py`)
 - [x] **1단계:** 미검·과검 곡선과 동작점 (`src/decision_analysis.py` → `reports/roi_unet_224_bce_dice/decision/`)
-- [ ] **데이터 보강:** AIHub에서 정상 배터리(ID 900~1156) 이미지 추가 다운로드 → 아래 "발견 사항" 참고
+- [x] VL 라벨(28MB) 받아서 정상 배터리 확인 → 236개 새 정상 배터리 확인
+- [ ] **데이터 보강:** `VS_Exterior_Img_Datasets_images.zip`(36GB) 다운로드 → 아래 "발견 사항 ②-2" 참고
 - [ ] 정상 배터리 샘플링 + 배터리 단위로 train/val/test에 배정한 splits v2 만들기
 - [ ] 자동 ROI (라벨 없이 배터리 영역 찾기, `notebooks/15_auto_roi.ipynb` 이어서)
 
@@ -128,6 +129,13 @@ python -c "import torch; print(torch.cuda.is_available())"   # True 여야 함
 - 하지만 `_3`(97GB)은 C 드라이브 여유 공간(88GB)보다 크다.
 - 결정: **먼저 VL 라벨(28MB)만 받아 정상 배터리 수를 확인**하고, 충분하면 VS 이미지(36GB)를 받는다. zip은 전체를 풀지 않고 필요한 파일만 꺼낸다.
 - 이유: 가장 작은 비용으로 확인부터 하고, 다운로드·디스크 위험을 줄이기 위해.
+
+**②-2 VL 라벨 확인 결과 (2026-12-16)**
+- `VL_Exterior_Img_Datasets_label.zip`: 라벨 22,247개, 배터리 757개. **TL과 같은 배터리들의 다른 각도 사진**이다 (이미지 이름은 TL과 겹치지 않음).
+  - 즉 AIHub 공식 Training/Validation 분할은 **이미지 단위**라서, 같은 배터리가 양쪽에 들어 있다. 공식 분할을 그대로 쓰면 데이터 누수가 생긴다. 우리가 배터리 단위로 다시 나눈 이유를 보여주는 근거.
+- 모든 사진이 정상인 배터리 238개 중 **236개(ID 921~1156)는 현재 3000장에 한 번도 쓰이지 않았다.** VS에 이 배터리들의 사진이 배터리당 약 30장, 총 7,126장 있다.
+- 결정: **`VS_Exterior_Img_Datasets_images.zip`(36GB)을 받는다.** 정상 배터리 236개를 배터리 단위로 train/val/test에 나누고, 배터리당 몇 장씩만 꺼내 쓴다.
+- 이렇게 하면 Validation·Test에도 정상 배터리가 수십 개씩 생겨서 **배터리 단위 과검률을 측정할 수 있게 된다.** 기존 Test는 아직 한 번도 평가하지 않았으므로, 새 정상 배터리를 Test에 추가해도 규칙 위반이 아니다.
 
 **③ ROI를 정답 라벨의 배터리 외곽선으로 자르고 있다**
 - 실제 라인에는 라벨이 없으므로 자동 ROI가 필요하다.
