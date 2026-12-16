@@ -60,6 +60,13 @@ def metrics_at(df, score, t):
     out['battery_miss'] = float((~flagged[has_defect]).mean())
     out['missed_batteries'] = int((~flagged[has_defect]).sum())
 
+    # 배터리 과검률: 모든 사진이 정상인 배터리 중 사진 하나라도 NG로 판정된 비율
+    # (splits v1에서는 이런 배터리가 거의 없어서 의미가 없다)
+    all_normal = ~has_defect
+    out['normal_batteries'] = int(all_normal.sum())
+    out['battery_overkill'] = (float(flagged[all_normal].mean())
+                               if all_normal.any() else float('nan'))
+
     return out
 
 
@@ -159,10 +166,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--exp', default='roi_unet_224_bce_dice')
     parser.add_argument('--split', default='validation')
+    parser.add_argument('--version', default='', help="splits 버전 접미사. 예: '_v2'")
     args = parser.parse_args()
 
     exp_dir = PROJECT_ROOT / 'reports' / args.exp
-    df = pd.read_csv(exp_dir / f'image_scores_{args.split}.csv')
+    tag = f'{args.split}{args.version}'
+    df = pd.read_csv(exp_dir / f'image_scores_{tag}.csv')
     out_dir = exp_dir / 'decision'
     out_dir.mkdir(exist_ok=True)
 
@@ -170,7 +179,7 @@ def main():
           f"배터리 {df['battery_group'].nunique()}개")
 
     curves = pd.concat([sweep(df, s) for s in SCORES], ignore_index=True)
-    curves.to_csv(out_dir / f'curves_{args.split}.csv', index=False)
+    curves.to_csv(out_dir / f'curves_{tag}.csv', index=False)
 
     ops = []
     for s in SCORES:
@@ -184,11 +193,12 @@ def main():
         ci_rows.append({'miss_ci': f'{m_lo:.3f}-{m_hi:.3f}',
                         'overkill_ci': f'{o_lo:.3f}-{o_hi:.3f}'})
     ops = pd.concat([ops, pd.DataFrame(ci_rows)], axis=1)
-    ops.to_csv(out_dir / f'operating_points_{args.split}.csv', index=False)
+    ops.to_csv(out_dir / f'operating_points_{tag}.csv', index=False)
 
     pd.set_option('display.width', 200)
     print(ops[['score', 'miss_target', 'threshold', 'image_miss', 'image_overkill',
-               'miss_ci', 'overkill_ci', 'battery_miss', 'missed_batteries']].round(3).to_string())
+               'miss_ci', 'overkill_ci', 'battery_miss', 'missed_batteries',
+               'battery_overkill', 'normal_batteries']].round(3).to_string())
     print(f'(bootstrap: 정상 이미지가 있는 배터리 {n_nor}개, 불량 이미지가 있는 배터리 {n_def}개)')
 
     sizes = []
@@ -197,9 +207,9 @@ def main():
         sb.insert(0, 'miss_target', r['miss_target'])
         sb.insert(0, 'score', r['score'])
         sizes.append(sb)
-    pd.concat(sizes).to_csv(out_dir / f'size_miss_{args.split}.csv', index=False)
+    pd.concat(sizes).to_csv(out_dir / f'size_miss_{tag}.csv', index=False)
 
-    plot_curves(curves, out_dir / f'miss_overkill_curve_{args.split}.png')
+    plot_curves(curves, out_dir / f'miss_overkill_curve_{tag}.png')
     print('Saved to', out_dir)
 
 

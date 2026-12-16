@@ -70,6 +70,7 @@ def main():
     parser.add_argument('--size', type=int, default=224)
     parser.add_argument('--padding', type=float, default=0.05)
     parser.add_argument('--batch-size', type=int, default=8)
+    parser.add_argument('--version', default='', help="splits 버전 접미사. 예: '_v2'")
     parser.add_argument('--allow-test', action='store_true',
                         help='3단계 최종 평가에서만 사용')
     args = parser.parse_args()
@@ -79,7 +80,7 @@ def main():
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-    df = pd.read_csv(SPLIT_DIR / f'{args.split}.csv', keep_default_na=False)
+    df = pd.read_csv(SPLIT_DIR / f'{args.split}{args.version}.csv', keep_default_na=False)
     dataset = BatteryROIDataset(df, IMAGE_DIR, LABEL_DIR,
                                 size=args.size, padding=args.padding)
     loader = DataLoader(NamedEvaluationDataset(dataset),
@@ -126,7 +127,7 @@ def main():
 
     out_dir = PROJECT_ROOT / 'reports' / args.exp
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f'image_scores_{args.split}.csv'
+    out_path = out_dir / f'image_scores_{args.split}{args.version}.csv'
     pd.DataFrame(records).to_csv(out_path, index=False)
     print('Saved:', out_path)
 

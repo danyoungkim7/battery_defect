@@ -1,0 +1,4 @@
+split,images,normal_images,defect_images,all_normal_batteries,mixed_batteries,all_defect_batteries
+Train,2924,1526,1398,143,19,294
+Validation,765,462,303,48,3,63
+Test,727,428,299,47,3,65
