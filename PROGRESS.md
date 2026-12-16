@@ -50,7 +50,13 @@
 
 ### 금요일 12/18 오전
 - [ ] 최종 모델 + 동작 기준 고정
-- [ ] **3단계:** Test 1회 평가 (배터리 단위 지표)
+- [x] 최종 판정 규칙 파일로 고정: `configs/final_decision.yaml` (EXP 08, 최대 덩어리 ≥79px, 비용 가정 포함)
+- [x] 최종 평가 스크립트 `src/final_evaluate.py` (기준값을 다시 찾지 않음, Test는 `--allow-test` 필요, 결과가 있으면 재실행 거부)
+  - 출력: 배터리 미검·과검 + 95% 구간, 기대 손실, 사진 단위 지표, **결함 유형별·크기별 IoU·Dice·Precision·Recall**, 비용 민감도, 실패 사례 갤러리
+- [ ] **학원:** 최신 `src`·`configs`·`notebooks/16_run_experiment.ipynb` 덮어쓰기 → 노트북 맨 아래 "최종 평가" 셀 실행
+  - ① Validation 먼저 → 놓친 불량 배터리 0/66, 과검 1/48(581번)이 나오는지 확인 (이전 분석과 같아야 정상)
+  - ② 맞으면 **Test 딱 한 번** → `reports/exp08_smp_r34_v2_aug_608/final_validation/`, `final_test/` 웹 업로드
+- [ ] **3단계:** Test 1회 평가 결과 정리 + 실패 사례 원인 분류
 - [ ] 실패 사례 갤러리 (원인별 분류)
 - [ ] ONNX 변환 + 이미지 1장당 추론 시간 측정
 

@@ -1,0 +1,16 @@
+# 최종 판정 규칙 (2026-12-17 확정, Test를 보기 전에 고정)
+# 근거: PROGRESS.md "발견 사항 ⑦ 최종 모델 결정"
+# Test 평가 후에는 이 파일을 바꾸지 않는다.
+
+model: exp08_smp_r34_v2_aug_608
+
+decision:
+  unit: battery              # 배터리의 사진 중 하나라도 NG면 그 배터리는 NG
+  score: largest_cc_050      # 확률 0.5 이상인 픽셀 덩어리 중 가장 큰 것의 면적 (원본 해상도 px)
+  threshold: 79              # 79px 이상이면 그 사진은 NG
+
+# 기대 손실 계산용 가정값 (실제 비용 자료 없음)
+cost_assumption:
+  cost_overkill: 5000        # 정상 배터리를 불량으로 판정
+  cost_miss: 500000          # 불량 배터리를 정상으로 판정
+  defect_rate: 0.01          # 불량률
