@@ -10,3 +10,8 @@ matplotlib==3.11.2
 PyYAML==6.0.4
 ipykernel==7.4.0
 segmentation-models-pytorch==0.6.0
+
+# 추론 서버 (src/serve.py)
+fastapi==0.168.1
+uvicorn==0.57.0
+python-multipart==0.0.34

@@ -33,3 +33,5 @@ checkpoints/
 
 # IDE
 .vscode/
+# 추론 서버 검사 기록
+logs/

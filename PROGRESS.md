@@ -59,6 +59,9 @@
 - [x] **3단계:** Test 1회 평가 → 놓친 불량 배터리 0/68, 과검 3/47, 기대 손실 316원 (발견 사항 ⑧)
 - [x] 자동 ROI: 라벨 ROI 대비 IoU 0.972 (발견 사항 ⑨)
 - [ ] **학원:** `final_evaluate.py --auto-roi`로 Validation·Test 판정이 유지되는지 확인 → `final_*_autoroi/` 업로드 (gallery 빼고)
+- [x] FastAPI 추론 서버 + 업로드 화면 + 검사 기록/통계 (발견 사항 ⑩)
+- [ ] **학원:** EXP 08로 서버 실행 → GPU 처리 시간 확인, 화면 캡처 (포트폴리오용)
+- [ ] Dockerfile, ONNX 전후 비교, README
 - [ ] 실패 사례 갤러리 정리 (학원 PC gallery에서 MISS 4장 + 과검 배터리 3개 사진만 골라 업로드)
 - [ ] 실패 사례 갤러리 (원인별 분류)
 - [ ] ONNX 변환 + 이미지 1장당 추론 시간 측정
@@ -314,6 +317,22 @@ git push
 - **다음 확인 (학원, GPU):** 모델은 라벨 ROI로 학습했으므로, 자동 ROI로 잘랐을 때 판정이 유지되는지 본다.
   - `python src/final_evaluate.py --split validation --auto-roi` → 라벨 ROI 결과(놓친 0/66, 과검 1/48)와 비교
   - 기준은 바꾸지 않는다. Test 자동 ROI 평가도 기준 변경 없이 "배포 조건 성능"으로만 보고한다: `--split test --allow-test --auto-roi`
+
+**⑩ FastAPI 추론 서버 (2026-12-16, `src/inspector.py` + `src/serve.py`)**
+- 구조: **사진 → 자동 ROI → 모델(EXP 08) → 확률맵 → 최대 결함 덩어리 면적 → 사진 OK/NG → 배터리 OK/NG** (사진 중 하나라도 NG면 NG)
+  - `inspector.py`: 검사 파이프라인 한 곳에 모음. 판정 규칙은 `configs/final_decision.yaml`을 그대로 읽어서, **평가와 서버가 같은 규칙**을 쓴다.
+  - `serve.py`: `GET /health`(모델·규칙), `POST /inspect`(같은 배터리 사진 여러 장 → 판정 + 사진별 점수·결함 위치 이미지·처리 시간), `GET /stats`(검사 기록 요약: OK/NG 수, NG 비율, 사진당 평균·p95 처리 시간), `GET /`(업로드 화면), `/docs`(자동 API 문서).
+  - 검사 기록은 `logs/inspections.csv`에 쌓인다 (깃허브에 안 올림). `/stats`와 화면 아래 표가 **간단한 모니터링** 역할.
+- 집 PC 확인 (EXP 03 가중치, CPU): 3장 요청 정상, 잘못된 파일은 400 오류. 사진 1장 처리 약 166ms (자동 ROI 11ms + 모델 145ms + 후처리 10ms).
+  - 후처리를 원본 전체(1920×1080)가 아닌 ROI에서만 계산하도록 바꿔 100~165ms → 10ms로 줄였다 (점수는 같음).
+- **실행 방법 (학원 PC, 터미널에서):**
+  ```
+  cd C:\AI_Projects\battery_defect
+  .venv\Scripts\pip install fastapi==0.168.1 uvicorn==0.57.0 python-multipart==0.0.34
+  .venv\Scripts\python -m uvicorn serve:app --app-dir src --port 8000
+  ```
+  → 브라우저 `http://localhost:8000`에서 같은 배터리 사진 여러 장 업로드. 끝내려면 터미널에서 Ctrl+C.
+  - 다른 모델로 실행: PowerShell에서 `$env:BATTERY_MODEL='roi_unet_224_bce_dice'` 후 같은 명령.
 
 ## 5. 실험 기록 (가설 → 결과 → 결정)
 
