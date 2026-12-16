@@ -58,7 +58,7 @@
   - ② 맞으면 **Test 딱 한 번** → `reports/exp08_smp_r34_v2_aug_608/final_validation/`, `final_test/` 웹 업로드
 - [x] **3단계:** Test 1회 평가 → 놓친 불량 배터리 0/68, 과검 3/47, 기대 손실 316원 (발견 사항 ⑧)
 - [x] 자동 ROI: 라벨 ROI 대비 IoU 0.972 (발견 사항 ⑨)
-- [ ] **학원:** `final_evaluate.py --auto-roi`로 Validation·Test 판정이 유지되는지 확인 → `final_*_autoroi/` 업로드 (gallery 빼고)
+- [x] 자동 ROI 판정 확인: Test 놓친 0/68, 과검 4/47, 421원 (발견 사항 ⑨-2)
 - [x] FastAPI 추론 서버 + 업로드 화면 + 검사 기록/통계 (발견 사항 ⑩)
 - [ ] **학원:** EXP 08로 서버 실행 → GPU 처리 시간 확인, 화면 캡처 (포트폴리오용)
 - [ ] Dockerfile, ONNX 전후 비교, README
@@ -318,6 +318,22 @@ git push
   - `python src/final_evaluate.py --split validation --auto-roi` → 라벨 ROI 결과(놓친 0/66, 과검 1/48)와 비교
   - 기준은 바꾸지 않는다. Test 자동 ROI 평가도 기준 변경 없이 "배포 조건 성능"으로만 보고한다: `--split test --allow-test --auto-roi`
 
+**⑨-2 자동 ROI로 판정 유지 확인 (학원, 2026-12-16 15시, 기준 변경 없음)**
+
+| | 라벨 ROI | **자동 ROI (배포 조건)** |
+|---|---|---|
+| Validation 놓친 불량 배터리 | 0 / 66 | **1 / 66** (82번) |
+| Validation 과검 배터리 | 1 / 48 | 2 / 48 (+992번) |
+| Validation 기대 손실 | 103원 | 282원 |
+| **Test 놓친 불량 배터리** | 0 / 68 | **0 / 68** |
+| **Test 과검 배터리** | 3 / 47 | **4 / 47** (+965번) |
+| **Test 기대 손실** | 316원 | **421원** (검사 없음 5,000원 대비 약 92% 감소) |
+| 픽셀 Dice (Test) | 0.635 | 0.634 |
+
+- **결론: 라벨 없이(배포 조건) 돌려도 Test에서 불량 배터리를 하나도 놓치지 않았다.** 과검이 1개 늘었다. 포트폴리오의 "최종 성능"은 배포 조건인 자동 ROI 결과(421원)를 대표로 쓰고, 라벨 ROI 결과를 함께 적는다.
+- **82번 배터리를 놓친 이유:** 결함이 아주 작다 (면적 0.011~0.10%). 라벨 ROI에서도 가장 큰 덩어리가 110px로 기준(79px) 근처였는데, ROI가 몇 % 달라지자(IoU 0.97) 58px로 떨어졌다. **작은 결함은 자르는 위치가 조금만 달라져도 점수가 흔들린다.**
+- 개선 방향 (향후 과제): 학습 때 ROI 위치·크기를 무작위로 조금씩 흔드는 증강, 또는 자동 ROI로 자른 사진으로 학습. 기준은 바꾸지 않는다.
+
 **⑩ FastAPI 추론 서버 (2026-12-16, `src/inspector.py` + `src/serve.py`)**
 - 구조: **사진 → 자동 ROI → 모델(EXP 08) → 확률맵 → 최대 결함 덩어리 면적 → 사진 OK/NG → 배터리 OK/NG** (사진 중 하나라도 NG면 NG)
   - `inspector.py`: 검사 파이프라인 한 곳에 모음. 판정 규칙은 `configs/final_decision.yaml`을 그대로 읽어서, **평가와 서버가 같은 규칙**을 쓴다.
@@ -327,7 +343,8 @@ git push
   - 후처리를 원본 전체(1920×1080)가 아닌 ROI에서만 계산하도록 바꿔 100~165ms → 10ms로 줄였다 (점수는 같음).
 - **실행 방법 (학원 PC, 터미널에서):**
   ```
-  cd C:\AI_Projects\battery_defect
+  (cmd 기준 — cmd에서는 `;`로 명령을 이을 수 없어서 한 줄씩 실행)
+  cd /d C:\AI_Projects\battery_defect
   .venv\Scripts\pip install fastapi==0.168.1 uvicorn==0.57.0 python-multipart==0.0.34
   .venv\Scripts\python -m uvicorn serve:app --app-dir src --port 8000
   ```
