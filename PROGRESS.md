@@ -95,7 +95,8 @@ cd C:\AI_Projects\battery_defect
 python -m venv .venv
 .venv\Scripts\activate
 nvidia-smi                       # 오른쪽 위 "CUDA Version" 확인
-# https://pytorch.org/get-started/locally/ 에서 그 CUDA 버전에 맞는 pip 명령으로 torch 설치
+# https://pytorch.org/get-started/locally/ 에서 그 CUDA 버전에 맞는 pip 명령으로 torch와 torchvision을 함께 설치
+# (requirements.txt보다 먼저! 순서가 바뀌면 CPU용 torchvision/torch가 깔릴 수 있다)
 pip install -r requirements.txt
 python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"   # True 여야 함
 ```

@@ -1,5 +1,6 @@
 # PyTorch는 PC마다 따로 설치합니다 (PROGRESS.md의 "학원 PC 환경 설정" 참고).
-#   집 (CPU):  pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+#   torch와 torchvision을 이 파일보다 먼저, 함께 설치한다.
+#   집 (CPU):  pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
 #   학원 (GPU): https://pytorch.org/get-started/locally/ 에서 CUDA 버전에 맞는 명령 사용
 numpy==2.4.6
 pandas==3.1.2
