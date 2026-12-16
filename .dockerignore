@@ -1,0 +1,12 @@
+# 이미지에 넣지 않을 것 (데이터·가중치·기록은 실행할 때 폴더로 연결한다)
+data/
+checkpoints/
+logs/
+reports/
+notebooks/
+notebooks.zip
+docs/
+.venv/
+.git/
+**/__pycache__/
+**/.ipynb_checkpoints/
