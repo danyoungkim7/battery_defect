@@ -8,3 +8,4 @@ pillow==13.0.0
 matplotlib==3.11.2
 PyYAML==6.0.4
 ipykernel==7.4.0
+segmentation-models-pytorch==0.6.0

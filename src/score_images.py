@@ -27,7 +27,7 @@ sys.path.insert(0, str(SRC_DIR))
 from dataset import create_mask  # noqa: E402
 from inference import NamedEvaluationDataset, restore_probability  # noqa: E402
 from roi_dataset import BatteryROIDataset, get_battery_bbox  # noqa: E402
-from unet import UNet  # noqa: E402
+from models import load_trained_model  # noqa: E402
 
 IMAGE_DIR = PROJECT_ROOT / 'data/raw/selected/images'
 LABEL_DIR = PROJECT_ROOT / 'data/processed/labels'
@@ -86,11 +86,7 @@ def main():
     loader = DataLoader(NamedEvaluationDataset(dataset),
                         batch_size=args.batch_size, shuffle=False, num_workers=0)
 
-    model = UNet().to(device)
-    model.load_state_dict(torch.load(
-        PROJECT_ROOT / 'checkpoints' / args.exp / 'best_model.pth',
-        map_location=device, weights_only=True))
-    model.eval()
+    model = load_trained_model(PROJECT_ROOT / 'checkpoints' / args.exp, device)
 
     lookup = df.set_index('image_name', verify_integrity=True)
     records = []

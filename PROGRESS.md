@@ -32,15 +32,17 @@
 - [ ] **데이터 보강:** `VS_Exterior_Img_Datasets_images.zip`(36GB) 다운로드 → 아래 "발견 사항 ②-2" 참고
 - [x] 정상 배터리 샘플링 + 배터리 단위로 train/val/test에 배정한 splits v2 만들기 (`src/build_splits_v2.py`, 라벨 단계 완료)
 - [ ] VS 다운로드가 끝나면 `python src/build_splits_v2.py` 다시 실행 → 고른 사진 1,416장만 zip에서 꺼냄
-- [ ] 학원에서 쓸 학습 스크립트 (`src/train.py --config ...`) 만들기
+- [x] 학습 스크립트 `src/train.py` + 모델 생성 `src/models.py` + 실험 config 3개 (`configs/exp05~07`), CPU에서 2 epoch 동작 확인
 - [ ] 자동 ROI (라벨 없이 배터리 영역 찾기, `notebooks/15_auto_roi.ipynb` 이어서)
 
-### 목요일 12/17 (학원, GPU)
-- [ ] 학원 PC 환경 설정 (아래 "학원 PC 환경 설정")
-- [ ] **2단계 실험 A:** 사전학습 인코더 (segmentation_models_pytorch, ResNet34 또는 EfficientNet)
-- [ ] **2단계 실험 B:** 색상 증강 + 정상 이미지 비중 조정
-- [ ] 각 실험을 1단계 판정 기준(배터리 단위 미검/과검)으로 비교
-- [ ] 학습 도는 동안: 노트북 → `src/` 스크립트 + `configs/*.yaml` 정리, README 초안
+### 수요일 밤 ~ 목요일 12/17 (학원, GPU) — 순서대로
+- [ ] 학원 PC 환경 설정 (아래 "3. 학원 PC 환경 설정")
+- [ ] **EXP 05** `configs/exp05_smp_r34_v1.yaml` (사전학습 인코더, 데이터 v1) — VS 다운로드 없이 바로 가능
+- [ ] EXP 05 판정 분석 (`score_images.py` → `decision_analysis.py`), EXP 03과 비교
+- [ ] VS 사진 꺼내서 학원 PC로 복사 후 **EXP 06** `configs/exp06_unet_v2.yaml` (정상 보강, 모델 EXP 03 그대로)
+- [ ] **EXP 07** `configs/exp07_smp_r34_v2_aug.yaml` (사전학습 + 정상 보강 + 색상 증강)
+- [ ] 각 실험을 Validation v2 판정 기준(이미지 미검/과검, 배터리 미검/과검)으로 비교
+- [ ] 학습 도는 동안: README 초안
 
 ### 금요일 12/18 오전
 - [ ] 최종 모델 + 동작 기준 고정
@@ -77,19 +79,45 @@
 
 ## 3. 학원 PC 환경 설정 / 동기화
 
+**① 집에서 USB/구글드라이브로 챙길 것 (약 3.1GB)**
+
+| 집 PC 경로 | 학원 PC에 같은 경로로 | 용량 |
+|---|---|---|
+| `data/raw/selected/images/` | `data/raw/selected/images/` | 3.0GB (VS 사진을 꺼낸 뒤면 +약 2GB) |
+| `data/processed/labels/` | `data/processed/labels/` | 24MB |
+| `checkpoints/roi_unet_224_bce_dice/` | 같은 경로 | 30MB (EXP 03 비교용) |
+
+**② 학원 PC에서 처음 한 번**
+
 ```powershell
-git clone <깃허브 저장소 주소> C:\AI_Projects\battery_defect
+git clone https://github.com/danyoungkim7-cell/battery_defect.git C:\AI_Projects\battery_defect
 cd C:\AI_Projects\battery_defect
 python -m venv .venv
 .venv\Scripts\activate
-# CUDA 버전 확인 후 https://pytorch.org/get-started/locally/ 의 명령으로 GPU용 torch 설치
+nvidia-smi                       # 오른쪽 위 "CUDA Version" 확인
+# https://pytorch.org/get-started/locally/ 에서 그 CUDA 버전에 맞는 pip 명령으로 torch 설치
 pip install -r requirements.txt
-python -c "import torch; print(torch.cuda.is_available())"   # True 여야 함
+python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"   # True 여야 함
 ```
 
-- `data/raw`, `data/processed`(라벨·eda), `checkpoints/`는 USB/구글드라이브로 복사한다.
-- 학원에서 학습한 가중치(`checkpoints/<실험명>/best_model.pth`)도 같은 방법으로 집에 가져온다.
-- reports의 CSV 결과는 깃허브로 동기화된다.
+**③ 실험 실행 (예: EXP 05)**
+
+```powershell
+cd C:\AI_Projects\battery_defect
+.venv\Scripts\activate
+git pull
+python src/train.py --config configs/exp05_smp_r34_v1.yaml
+python src/score_images.py --exp exp05_smp_r34_v1 --split validation
+python src/decision_analysis.py --exp exp05_smp_r34_v1 --split validation
+git add reports configs
+git commit -m "Run EXP 05"
+git push
+```
+
+- 처음 실행할 때는 ROI 캐시(`data/cache/`)를 만드느라 몇 분 더 걸린다. 두 번째 실험부터는 바로 시작한다.
+- 중간에 끊기면 같은 `train.py` 명령을 다시 실행하면 이어서 학습한다.
+- v2 실험(EXP 06, 07)은 `score_images.py`와 `decision_analysis.py`에 `--version _v2`를 붙인다.
+- 학습한 가중치(`checkpoints/<실험명>/`)는 깃허브에 안 올라가므로 USB/구글드라이브로 집에 가져온다. 결과 CSV(`reports/`)는 깃허브로 동기화된다.
 
 ---
 
@@ -172,9 +200,15 @@ python -c "import torch; print(torch.cuda.is_available())"   # True 여야 함
 
 ## 5. 실험 기록 (가설 → 결과 → 결정)
 
-| 날짜 | 실험 | 가설 | 결과 (배터리 단위 미검/과검, Dice) | 결정 |
-|---|---|---|---|---|
-| | | | | |
+| 날짜 | 실험 | 바꾼 것 (EXP 03 대비) | 가설 | 결과 (미검/과검, Dice) | 결정 |
+|---|---|---|---|---|---|
+| 기존 | EXP 03 `roi_unet_224_bce_dice` | — (기준 모델) | — | v1 Val: 미검 10%일 때 이미지 과검 74%, Dice 0.633 | 기준선 |
+| | EXP 05 `exp05_smp_r34_v1` | 모델: ImageNet 사전학습 ResNet34 U-Net, lr 3e-4 | 사전학습 인코더가 표면 질감을 더 잘 구분해 같은 데이터에서도 정상 오탐이 줄어든다 | | |
+| | EXP 06 `exp06_unet_v2` | 데이터: splits v2 (정상 배터리 143개 추가) | 진짜 정상 배터리를 보면 "정상"을 배워서 오탐이 줄어든다 | | |
+| | EXP 07 `exp07_smp_r34_v2_aug` | 모델 + 데이터 v2 + 색상 증강 | 효과가 더해지고, 색상 증강은 촬영일·배터리 색 차이에 덜 의존하게 만든다 | | |
+
+- 한 번에 하나씩만 바꿔야 원인을 말할 수 있다: EXP 05 = 모델 효과, EXP 06 = 데이터 효과, EXP 07 = 둘 다.
+- 주의: EXP 03은 v1 Validation으로, EXP 06·07은 v2 Validation으로 평가된다. 공정하게 비교하려면 EXP 03과 EXP 05도 v2 Validation으로 다시 점수를 뽑는다 (`score_images.py --version _v2`, 학습은 다시 안 해도 됨).
 
 ## 6. 결정 기록
 

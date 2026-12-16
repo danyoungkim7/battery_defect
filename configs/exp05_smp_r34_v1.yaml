@@ -1,0 +1,20 @@
+# EXP 05: 사전학습 인코더 효과만 보기 (데이터는 v1 그대로)
+# 가설: ImageNet 사전학습 인코더는 표면 질감을 더 잘 구분해서, 같은 데이터에서도 정상 오탐이 줄어든다.
+# EXP 03과 바뀐 것: 모델(사전학습 ResNet34 U-Net), 학습률(사전학습 모델에 맞춰 3e-4)
+name: exp05_smp_r34_v1
+data:
+  version: ''          # splits v1 (train.csv, validation.csv)
+  size: 224
+  padding: 0.05
+model:
+  name: smp_unet
+  encoder: resnet34
+  encoder_weights: imagenet
+train:
+  epochs: 30
+  batch_size: 8
+  lr: 0.0003
+  loss: bce_dice
+  seed: 42
+  amp: true
+augment: {}

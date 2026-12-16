@@ -1,0 +1,25 @@
+# EXP 07: 사전학습 인코더 + 정상 배터리 보강 + 색상 증강
+# 가설: 둘을 합치면 효과가 더해지고, 색상 증강은 촬영일(9월/10월)·배터리 색 차이에 덜 의존하게 만든다.
+# EXP 05, 06 결과를 보고 실행한다.
+name: exp07_smp_r34_v2_aug
+data:
+  version: _v2
+  size: 224
+  padding: 0.05
+model:
+  name: smp_unet
+  encoder: resnet34
+  encoder_weights: imagenet
+train:
+  epochs: 30
+  batch_size: 8
+  lr: 0.0003
+  loss: bce_dice
+  seed: 42
+  amp: true
+augment:
+  hflip: true
+  brightness: 0.15
+  contrast: 0.15
+  saturation: 0.2
+  hue: 0.1             # 색상 회전 ±36도

@@ -1,0 +1,18 @@
+# EXP 06: 정상 배터리 보강 효과만 보기 (모델은 EXP 03 그대로)
+# 가설: 진짜 정상 배터리 143개를 학습에 넣으면, 모델이 "정상"을 배워서 정상 오탐이 줄어든다.
+# EXP 03과 바뀐 것: 데이터(splits v2)
+name: exp06_unet_v2
+data:
+  version: _v2
+  size: 224
+  padding: 0.05
+model:
+  name: unet_scratch
+train:
+  epochs: 30
+  batch_size: 8
+  lr: 0.001
+  loss: bce_dice
+  seed: 42
+  amp: true
+augment: {}
