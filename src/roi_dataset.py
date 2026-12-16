@@ -33,11 +33,13 @@ def get_battery_bbox(label, padding=0.05):
 class BatteryROIDataset(BatteryDataset):
 
     def __init__(self, df, image_dir, label_dir,
-                 size=224, padding=0.05):
+                 size=224, padding=0.05, bbox_fn=None):
 
         super().__init__(df, image_dir, label_dir, size)
 
         self.padding = padding
+        # bbox_fn(image_rgb) -> (x1, y1, x2, y2). None이면 라벨 외곽선 사용 (자동 ROI 평가용)
+        self.bbox_fn = bbox_fn
 
     def __getitem__(self, idx):
 
@@ -55,9 +57,12 @@ class BatteryROIDataset(BatteryDataset):
         with open(label_path, 'r', encoding='utf-8') as f:
             label = json.load(f)
 
-        x1, y1, x2, y2 = get_battery_bbox(
-            label, self.padding
-        )
+        if self.bbox_fn is None:
+            x1, y1, x2, y2 = get_battery_bbox(
+                label, self.padding
+            )
+        else:
+            x1, y1, x2, y2 = self.bbox_fn(image)
 
         image = image[y1:y2, x1:x2]
         mask = mask[y1:y2, x1:x2]

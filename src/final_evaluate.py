@@ -42,6 +42,7 @@ from inference import NamedEvaluationDataset, restore_probability  # noqa: E402
 from models import load_trained_model  # noqa: E402
 from roi_dataset import BatteryROIDataset, get_battery_bbox  # noqa: E402
 from score_images import image_scores  # noqa: E402
+from auto_roi import find_battery_bbox  # noqa: E402
 
 IMAGE_DIR = PROJECT_ROOT / 'data/raw/selected/images'
 LABEL_DIR = PROJECT_ROOT / 'data/processed/labels'
@@ -130,6 +131,7 @@ def main():
     parser.add_argument('--version', default='_v2')
     parser.add_argument('--exp', help='동작 확인용: 판정 파일의 모델 대신 다른 모델 사용')
     parser.add_argument('--limit', type=int, help='동작 확인용: 앞에서부터 이 장수만')
+    parser.add_argument('--auto-roi', action='store_true', help='라벨 대신 자동 ROI로 배터리 영역을 자른다 (배포 조건 확인)')
     parser.add_argument('--allow-test', action='store_true')
     parser.add_argument('--force-rerun', action='store_true')
     args = parser.parse_args()
@@ -146,7 +148,7 @@ def main():
     ca = decision['cost_assumption']
     p, c_miss, c_over = ca['defect_rate'], ca['cost_miss'], ca['cost_overkill']
 
-    out_dir = PROJECT_ROOT / 'reports' / exp / f'final_{args.split}{"_limit" if args.limit else ""}'
+    out_dir = PROJECT_ROOT / 'reports' / exp / f'final_{args.split}{"_autoroi" if args.auto_roi else ""}{"_limit" if args.limit else ""}'
     if args.split == 'test' and (out_dir / 'summary.json').exists() and not args.force_rerun:
         sys.exit(f'이미 Test 평가 결과가 있습니다: {out_dir}\n다시 평가하면 "Test 한 번만" 원칙이 깨집니다.')
     (out_dir / 'gallery').mkdir(parents=True, exist_ok=True)
@@ -163,7 +165,8 @@ def main():
         df = df.groupby('is_normal', group_keys=False).head(args.limit // 2).reset_index(drop=True)
     if 'source' not in df:
         df['source'] = 'selected_3000'
-    dataset = BatteryROIDataset(df, IMAGE_DIR, LABEL_DIR, size=size, padding=padding)
+    auto_bbox = (lambda rgb: find_battery_bbox(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), padding=padding)) if args.auto_roi else None
+    dataset = BatteryROIDataset(df, IMAGE_DIR, LABEL_DIR, size=size, padding=padding, bbox_fn=auto_bbox)
     loader = DataLoader(NamedEvaluationDataset(dataset), batch_size=8, shuffle=False, num_workers=0)
     lookup = df.set_index('image_name', verify_integrity=True)
 
@@ -179,7 +182,10 @@ def main():
                 label_path = LABEL_DIR / (Path(name).stem + '.json')
                 label = json.loads(label_path.read_text(encoding='utf-8'))
                 target = create_mask(label_path).astype(bool)
-                bbox = get_battery_bbox(label, padding=padding)
+                if args.auto_roi:
+                    bbox = find_battery_bbox(cv2.imread(str(IMAGE_DIR / name)), padding=padding)
+                else:
+                    bbox = get_battery_bbox(label, padding=padding)
                 prob = restore_probability(logits[j:j + 1].float(), target.shape, bbox=bbox)
                 pred = prob >= 0.5
                 sc = image_scores(prob)
@@ -269,6 +275,7 @@ def main():
     md = [f"# 최종 평가 — {exp} / {args.split}{args.version}" + (' (동작 확인용 일부)' if args.limit else ''),
           '',
           f"- 평가 시각: {summary['evaluated_at']}",
+          f"- ROI: {'자동 ROI (라벨 미사용)' if args.auto_roi else '라벨 외곽선'}",
           f"- 판정 규칙: 배터리의 사진 중 하나라도 `{score_key}` ≥ {threshold:g} 이면 NG (configs/final_decision.yaml, 평가 전 고정)",
           f"- 이미지 {len(res)}장 (정상 {len(normal)}, 불량 {summary['defect_images']})",
           '',
