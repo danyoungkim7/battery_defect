@@ -94,7 +94,11 @@ flowchart LR
 - **자동 ROI** (`src/auto_roi.py`): 학습 때는 라벨 외곽선으로 잘랐지만, 라인에는 라벨이 없다. 영상처리로 배터리 영역을 찾고, 4,416장에서 라벨 ROI와 **IoU 평균 0.972**를 확인했다.
   - 채도만 쓰자 회색 배터리에서 실패 → 어두운 정도 추가 → 어두운 배경 사진에서 실패 → "주변보다 어두운 정도"(black-hat)로 해결.
 - **FastAPI 서버** (`src/serve.py`, `src/inspector.py`): `POST /inspect`(사진 여러 장 → 배터리 판정, 결함 위치 이미지, 처리 시간), `GET /stats`(검사 기록: OK/NG 비율, 처리 시간 p95), `GET /`(업로드 화면), `/docs`(API 문서). 서버와 평가 스크립트가 **같은 판정 파일**을 읽는다.
-- **ONNX** (`src/export_onnx.py`): 변환 전후 판정 일치와 속도를 비교한다. 기준 모델 확인 결과 판정 변화 0, CPU 추론 약 4.7배 빠름 (EXP 08 측정은 `reports/exp08_smp_r34_v2_aug_608/onnx/`).
+- **ONNX** (`src/export_onnx.py`): 변환 전후 판정 일치와 속도를 비교했다 (EXP 08, Validation 765장, 모델 추론만, 사진 1장).
+  - **판정이 바뀐 사진 0장, 배터리 0개** (확률 최대 차이 1.9e-5)
+  - CPU(8스레드): PyTorch 118.5ms → **ONNX Runtime 82.3ms (1.44배)** — GPU 없는 검사 PC에서도 사진 1장 0.1초 이내
+  - GPU(RTX 3060): PyTorch 8.7ms, FP16 8.5ms (사진 1장이라 FP16 이득은 작음)
+  - 서버 전체 처리(20~55ms)는 모델(약 9ms) 외에 이미지 읽기·자동 ROI·원본 크기 복원·후처리가 대부분이다 → 다음 최적화 대상
 - **Docker** (`Dockerfile`): CPU용 서버 이미지. 가중치는 이미지에 넣지 않고 폴더로 연결한다.
 
 <img src="docs/screenshots/demo_4_history.png" width="70%" alt="검사 기록">
