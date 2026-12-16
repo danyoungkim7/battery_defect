@@ -35,3 +35,6 @@ checkpoints/
 .vscode/
 # 추론 서버 검사 기록
 logs/
+
+# 포트폴리오 초안 페이지 (저장소에 올리지 않음)
+docs/portfolio_page/
