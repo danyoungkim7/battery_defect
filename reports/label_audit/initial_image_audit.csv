@@ -1,0 +1,9 @@
+﻿image_name,battery_group,category,defect_pixels,fp_224,fp_448,observation,review_status,review_scope,label_action
+RGB_cell_cylindrical_0581_077.png,cell_cylindrical_581,Normal,0,11013,5309,Visible brown surface marks without annotation,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0581_059.png,cell_cylindrical_581,Normal,0,3564,1763,Similar surface marks without annotation,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0594_295.png,cell_cylindrical_594,Mixed,78622,9722,210066,Broad annotations and excessive 448 prediction,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0596_234.png,cell_cylindrical_596,Pollution,593,0,287612,Partially annotated spots and excessive 448 prediction,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0596_071.png,cell_cylindrical_596,Pollution,1033,354,225629,Partially annotated spots and excessive 448 prediction,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0114_206.png,cell_cylindrical_114,Pollution,6600,638,0,Faint annotated discoloration missed by model,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0582_121.png,cell_cylindrical_582,Pollution,6623,146,2637,Multiple annotated spots mostly missed by model,Provisional,Image-level,Keep pending review
+RGB_cell_cylindrical_0476_172.png,cell_cylindrical_476,Normal,0,0,0,Normal label and prediction consistent,Provisional,Image-level,Keep pending review

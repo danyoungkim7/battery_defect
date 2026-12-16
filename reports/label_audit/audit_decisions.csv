@@ -1,0 +1,8 @@
+issue,decision,reason
+Suspected annotation inconsistency,Keep original labels,No expert-confirmed defect standard
+Battery 581 false positives,Keep in evaluation,"Possible annotation omission, not confirmed"
+Color imbalance,Consider color augmentation,No normal orange images in training data
+EXP 04 performance degradation,End square 448 experiment,Threshold adjustment did not close performance gap
+Reference model,Use EXP 03,Best observed overall and small-defect Dice
+Dataset split,Keep existing split,Controlled experiment comparison
+False positive suppression,Evaluate component area and confidence,Area-only filtering removes true small defects
