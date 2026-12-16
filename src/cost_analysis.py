@@ -47,6 +47,7 @@ EXP_LABELS = {
 }
 
 
+
 def battery_table(scores, score):
     """배터리별 점수(사진 점수 최댓값)와 정답 종류"""
     g = scores.groupby('battery_group')
@@ -99,6 +100,26 @@ def bootstrap_cost(b, t, p, c_fn, c_fp, n_boot=2000, seed=42):
         n = rng.choice(normal, len(normal))
         costs.append(p * (d < t).mean() * c_fn + (1 - p) * (n >= t).mean() * c_fp)
     return np.percentile(costs, [2.5, 97.5])
+
+
+def robust_threshold(b, p, c_fn, c_fp, n_boot=1000, seed=42):
+    """배터리를 다시 뽑아(bootstrap) 평균 기대 손실이 가장 낮은 기준값.
+    Validation 한 번의 우연(배터리 1~2개)에 덜 흔들리게 하려는 것. 최종 모델 선택 규칙에 쓴다."""
+    rng = np.random.default_rng(seed)
+    defect = b.loc[b['has_defect'], 'score'].to_numpy()
+    normal = b.loc[b['all_normal'], 'score'].to_numpy()
+    ts = np.unique(np.concatenate([defect, normal]))
+    costs = np.empty((n_boot, len(ts)))
+    for i in range(n_boot):
+        d = rng.choice(defect, len(defect))
+        n = rng.choice(normal, len(normal))
+        costs[i] = p * (d[:, None] < ts).mean(0) * c_fn + (1 - p) * (n[:, None] >= ts).mean(0) * c_fp
+    mean = costs.mean(0)
+    j = int(mean.argmin())
+    lo, hi = np.percentile(costs[:, j], [2.5, 97.5])
+    t = float(ts[j])
+    return {'robust_threshold': t, 'robust_cost': float(mean[j]), 'robust_ci': f'{lo:,.0f}-{hi:,.0f}',
+            'robust_missed': int((defect < t).sum()), 'robust_overkilled': int((normal >= t).sum())}
 
 
 def setup_font():
@@ -188,6 +209,7 @@ def main():
             'miss_rate': best['miss_rate'], 'overkill_rate': best['overkill_rate'],
             'cost_per_battery': best['expected_cost'], 'cost_ci': f'{lo:,.0f}-{hi:,.0f}',
             'cost_per_10k': best['expected_cost'] * 10_000,
+            **robust_threshold(b, p, c_fn, c_fp),
         })
         plot_cost_curve(rates, label, p, c_fn, c_fp, best,
                         OUT_DIR / f'cost_curve_{exp}_{args.score}.png', args.score)
