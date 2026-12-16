@@ -29,9 +29,11 @@
 - [x] **1단계:** EXP 03 Validation 이미지별 점수 추출 (`src/score_images.py`)
 - [x] **1단계:** 미검·과검 곡선과 동작점 (`src/decision_analysis.py` → `reports/roi_unet_224_bce_dice/decision/`)
 - [x] VL 라벨(28MB) 받아서 정상 배터리 확인 → 236개 새 정상 배터리 확인
-- [ ] **데이터 보강:** `VS_Exterior_Img_Datasets_images.zip`(36GB) 다운로드 → 아래 "발견 사항 ②-2" 참고
+- [x] **데이터 보강:** `VS_Exterior_Img_Datasets_images.zip`(36GB) 다운로드 → 아래 "발견 사항 ②-2" 참고
 - [x] 정상 배터리 샘플링 + 배터리 단위로 train/val/test에 배정한 splits v2 만들기 (`src/build_splits_v2.py`, 라벨 단계 완료)
-- [ ] VS 다운로드가 끝나면 `python src/build_splits_v2.py` 다시 실행 → 고른 사진 1,416장만 zip에서 꺼냄
+- [x] VS zip에서 고른 사진 1,416장만 꺼냄 (깨진 파일 0, 전부 1920x1080, ROI 정상)
+- [x] 학원 전달용 묶음 `data/v2_new_normals_for_academy.zip` (4.7GB, 사진+라벨) 생성
+- [ ] EXP 03을 v2 Validation으로 재평가 (비교 기준선)
 - [x] 학습 스크립트 `src/train.py` + 모델 생성 `src/models.py` + 실험 config 3개 (`configs/exp05~07`), CPU에서 2 epoch 동작 확인
 - [ ] 자동 ROI (라벨 없이 배터리 영역 찾기, `notebooks/15_auto_roi.ipynb` 이어서)
 
@@ -39,7 +41,7 @@
 - [ ] 학원 PC 환경 설정 (아래 "3. 학원 PC 환경 설정")
 - [ ] **EXP 05** `configs/exp05_smp_r34_v1.yaml` (사전학습 인코더, 데이터 v1) — VS 다운로드 없이 바로 가능
 - [ ] EXP 05 판정 분석 (`score_images.py` → `decision_analysis.py`), EXP 03과 비교
-- [ ] VS 사진 꺼내서 학원 PC로 복사 후 **EXP 06** `configs/exp06_unet_v2.yaml` (정상 보강, 모델 EXP 03 그대로)
+- [ ] `v2_new_normals_for_academy.zip`을 학원 PC의 `C:\AI_Projects\battery_defect\`에 놓고 **그 폴더에서 "여기에 압축 풀기"** 후 **EXP 06** `configs/exp06_unet_v2.yaml` (정상 보강, 모델 EXP 03 그대로)
 - [ ] **EXP 07** `configs/exp07_smp_r34_v2_aug.yaml` (사전학습 + 정상 보강 + 색상 증강)
 - [ ] 각 실험을 Validation v2 판정 기준(이미지 미검/과검, 배터리 미검/과검)으로 비교
 - [ ] 학습 도는 동안: README 초안
@@ -188,6 +190,12 @@ git push
 
 - 분할 간 겹치는 배터리 0개, 이미지 이름 중복 0개를 스크립트에서 자동 검증한다.
 - `decision_analysis.py`에 **배터리 과검률**(모든 사진이 정상인 배터리 중 하나라도 NG로 판정된 비율)을 추가했다. v2부터 의미 있는 값이 나온다.
+
+**②-4 새 정상 사진을 눈으로 비교 (2026-12-16)**
+- 기존 정상 사진(9월, 대부분 다른 각도에 결함이 있는 배터리), 새 정상 사진(10월, 모든 각도가 정상인 배터리), 불량 사진을 ROI로 잘라 나란히 봤다.
+- 새 정상 배터리는 **새 제품처럼 깨끗하고 인쇄가 선명**하며, 배경 색감도 약간 다르다. 기존 정상·불량 배터리는 사용감(긁힘, 얼룩)이 있다.
+- 위험: 모델이 결함 자체가 아니라 **"새 배터리 vs 쓰던 배터리", "10월 촬영 vs 9월 촬영"을 구분하는 지름길**을 배울 수 있다. 그러면 새 정상 배터리 오탐은 크게 줄지만 기존 정상 사진 오탐은 그대로일 것이다.
+- 대응: `decision_analysis.py`가 정상 사진의 과검률을 **출처별로 따로** 보고한다 (`overkill_v1_normals` = 기존 9월 정상 사진, `overkill_new_normals` = 새 10월 정상 배터리). 두 값이 크게 다르면 지름길을 의심한다. EXP 07의 색상 증강도 이 위험을 줄이려는 것.
 
 **③ ROI를 정답 라벨의 배터리 외곽선으로 자르고 있다**
 - 실제 라인에는 라벨이 없으므로 자동 ROI가 필요하다.

@@ -60,6 +60,15 @@ def metrics_at(df, score, t):
     out['battery_miss'] = float((~flagged[has_defect]).mean())
     out['missed_batteries'] = int((~flagged[has_defect]).sum())
 
+    # 정상 사진 출처별 과검률 (촬영 회차·배터리 상태 차이를 외웠는지 확인용)
+    # selected_3000: 9월 촬영, 다른 각도에 결함이 있는 배터리의 정상 각도 사진이 대부분
+    # aihub_vs_normal: 10월 촬영, 모든 사진이 정상인 배터리
+    if 'source' in df:
+        for src, key in (('selected_3000', 'overkill_v1_normals'),
+                         ('aihub_vs_normal', 'overkill_new_normals')):
+            m = (~defect) & (df['source'].to_numpy() == src)
+            out[key] = float(ng[m].mean()) if m.any() else float('nan')
+
     # 배터리 과검률: 모든 사진이 정상인 배터리 중 사진 하나라도 NG로 판정된 비율
     # (splits v1에서는 이런 배터리가 거의 없어서 의미가 없다)
     all_normal = ~has_defect
@@ -198,7 +207,8 @@ def main():
     pd.set_option('display.width', 200)
     print(ops[['score', 'miss_target', 'threshold', 'image_miss', 'image_overkill',
                'miss_ci', 'overkill_ci', 'battery_miss', 'missed_batteries',
-               'battery_overkill', 'normal_batteries']].round(3).to_string())
+               'battery_overkill', 'normal_batteries']
+             + [c for c in ('overkill_v1_normals', 'overkill_new_normals') if c in ops]].round(3).to_string())
     print(f'(bootstrap: 정상 이미지가 있는 배터리 {n_nor}개, 불량 이미지가 있는 배터리 {n_def}개)')
 
     sizes = []

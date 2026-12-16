@@ -116,6 +116,7 @@ def main():
                     'category': row['category'],
                     'is_normal': row['is_normal'] in (True, 'True'),
                     'defect_ratio_pct': float(row['defect_ratio_pct']),
+                    'source': row['source'] if 'source' in row else 'selected_3000',
                     **image_scores(probability),
                 })
 
