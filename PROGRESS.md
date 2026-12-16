@@ -101,7 +101,13 @@ pip install -r requirements.txt
 python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"   # True 여야 함
 ```
 
-**③ 실험 실행 (예: EXP 05)**
+**③ 실험 실행 — Jupyter nbclassic에서 (평소 쓰던 방식)**
+
+- venv로 nbclassic을 켜고 `notebooks/16_run_experiment.ipynb`를 연다.
+- **설정 셀의 `EXP`, `VERSION`만 바꾸고** 위에서부터 차례로 실행한다 (학습 → 점수 → 분석 → 결과 보기 → push).
+- 노트북 안에서 `sys.executable`(= venv 파이썬)로 스크립트를 실행하므로, `!python`처럼 다른 파이썬이 잡힐 걱정이 없다.
+
+**③-1 같은 작업을 터미널에서 할 때 (예: EXP 05)**
 
 ```powershell
 cd C:\AI_Projects\battery_defect
