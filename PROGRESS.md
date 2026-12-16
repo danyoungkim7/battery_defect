@@ -33,14 +33,14 @@
 - [x] 정상 배터리 샘플링 + 배터리 단위로 train/val/test에 배정한 splits v2 만들기 (`src/build_splits_v2.py`, 라벨 단계 완료)
 - [x] VS zip에서 고른 사진 1,416장만 꺼냄 (깨진 파일 0, 전부 1920x1080, ROI 정상)
 - [x] 학원 전달용 묶음 `data/v2_new_normals_for_academy.zip` (4.7GB, 사진+라벨) 생성
-- [ ] EXP 03을 v2 Validation으로 재평가 (비교 기준선)
+- [x] EXP 03을 v2 Validation으로 재평가 (비교 기준선) → 아래 실험 기록
 - [x] 학습 스크립트 `src/train.py` + 모델 생성 `src/models.py` + 실험 config 3개 (`configs/exp05~07`), CPU에서 2 epoch 동작 확인
 - [ ] 자동 ROI (라벨 없이 배터리 영역 찾기, `notebooks/15_auto_roi.ipynb` 이어서)
 
 ### 수요일 밤 ~ 목요일 12/17 (학원, GPU) — 순서대로
-- [ ] 학원 PC 환경 설정 (아래 "3. 학원 PC 환경 설정")
-- [ ] **EXP 05** `configs/exp05_smp_r34_v1.yaml` (사전학습 인코더, 데이터 v1) — VS 다운로드 없이 바로 가능
-- [ ] EXP 05 판정 분석 (`score_images.py` → `decision_analysis.py`), EXP 03과 비교
+- [x] 학원 PC 환경 설정 (아래 "3. 학원 PC 환경 설정")
+- [x] **EXP 05** `configs/exp05_smp_r34_v1.yaml` (사전학습 인코더, 데이터 v1) 학습 완료
+- [ ] EXP 05 판정 분석 — **v2 Validation으로** (`--version _v2`), EXP 03 v2 기준선과 비교
 - [ ] `v2_new_normals_for_academy.zip`을 학원 PC의 `C:\AI_Projects\battery_defect\`에 놓고 **그 폴더에서 "여기에 압축 풀기"** 후 **EXP 06** `configs/exp06_unet_v2.yaml` (정상 보강, 모델 EXP 03 그대로)
 - [ ] **EXP 07** `configs/exp07_smp_r34_v2_aug.yaml` (사전학습 + 정상 보강 + 색상 증강)
 - [ ] 각 실험을 Validation v2 판정 기준(이미지 미검/과검, 배터리 미검/과검)으로 비교
@@ -218,7 +218,8 @@ git push
 | 날짜 | 실험 | 바꾼 것 (EXP 03 대비) | 가설 | 결과 (미검/과검, Dice) | 결정 |
 |---|---|---|---|---|---|
 | 기존 | EXP 03 `roi_unet_224_bce_dice` | — (기준 모델) | — | v1 Val: 미검 10%일 때 이미지 과검 74%, Dice 0.633 | 기준선 |
-| | EXP 05 `exp05_smp_r34_v1` | 모델: ImageNet 사전학습 ResNet34 U-Net, lr 3e-4 | 사전학습 인코더가 표면 질감을 더 잘 구분해 같은 데이터에서도 정상 오탐이 줄어든다 | | |
+| 12/16 | EXP 03 v2 재평가 | 평가 데이터만 v2 (재학습 없음) | 처음 보는 깨끗한 정상 배터리에서도 오탐이 많을 것이다 | v2 Val, 최대 확률 기준 미검 9.9%일 때: 이미지 과검 **86.8%** (기존 9월 정상 73.9%, **새 10월 정상 95.0%**), **정상 배터리 48개 전부 NG (배터리 과검 100%)**, 놓친 불량 배터리 1/66 | v2 비교 기준선. 새 정상 배터리의 인쇄 글자·바코드를 결함으로 착각하는 것으로 보임 |
+| 12/16 | EXP 05 `exp05_smp_r34_v1` | 모델: ImageNet 사전학습 ResNet34 U-Net, lr 3e-4 | 사전학습 인코더가 표면 질감을 더 잘 구분해 같은 데이터에서도 정상 오탐이 줄어든다 | v1 Val 최고 Dice **0.638** (EXP 03 0.632, 오차 범위 안). 학습 중 정상 사진 오탐(픽셀 1개 이상) epoch별 0.73~1.00으로 **줄지 않음**. train loss 0.52→0.09, val loss 9 epoch부터 0.34 정체 → 과적합 신호. epoch당 16초 (캐시로 기존 약 100초 대비 6배 빠름) | **가설 기각.** 모델만 바꿔서는 과검이 안 줄어든다 → 원인은 데이터(정상 배터리 부족) 쪽이라는 판단이 강해짐. EXP 06을 최우선으로. 판정 분석은 v2 Val로 추가 확인 |
 | | EXP 06 `exp06_unet_v2` | 데이터: splits v2 (정상 배터리 143개 추가) | 진짜 정상 배터리를 보면 "정상"을 배워서 오탐이 줄어든다 | | |
 | | EXP 07 `exp07_smp_r34_v2_aug` | 모델 + 데이터 v2 + 색상 증강 | 효과가 더해지고, 색상 증강은 촬영일·배터리 색 차이에 덜 의존하게 만든다 | | |
 
