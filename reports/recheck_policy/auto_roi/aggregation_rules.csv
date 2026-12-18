@@ -1,0 +1,4 @@
+rule,t_mode,T,miss,overkill,loss,boot_mean_loss
+R1_any1,fixed_79,79.0,1,2,282.0,282.8
+R1_any1,reselected,183.5,1,1,178.9,181.6
+R2_two_or_more,reselected,30.0,0,1,103.1,104.3
