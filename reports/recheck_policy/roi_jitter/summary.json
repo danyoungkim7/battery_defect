@@ -1,0 +1,46 @@
+{
+  "n_images": 765,
+  "n_batteries": 114,
+  "n_rounds": 11,
+  "round0_reproduction": {
+    "n_differs": 98,
+    "max_abs_diff_px": 198,
+    "decision_flips_at_79": 0
+  },
+  "picked": {
+    "rule": "R2",
+    "T": 79,
+    "k": 2.0,
+    "L": 39.5,
+    "H": 158.0,
+    "miss_mean": 0.2727272727272727,
+    "over_mean": 1.0,
+    "review_rate": 0.018341307814992026,
+    "errors_mean": 1.2727272727272727,
+    "boot_loss_mean": 144.95365874655647,
+    "boot_ci_lo": 13.192148760330578,
+    "boot_ci_hi": 373.5317234848485
+  },
+  "n_tied_within_1won": 1,
+  "baseline_R1_T79": {
+    "miss_mean": 0.2727272727272727,
+    "over_mean": 3.8181818181818183,
+    "errors_mean": 4.090909090909091,
+    "boot_loss_mean": 403.3686725206611,
+    "boot_ci_lo": 200.6017561983471,
+    "boot_ci_hi": 692.7660123966945
+  },
+  "picked_vs_baseline": {
+    "mean_saving": 258.41501377410464,
+    "share_better": 1.0,
+    "share_equal": 0.0,
+    "ci_lo": 136.4081008953168,
+    "ci_hi": 439.7336002066118
+  },
+  "random_review_same_rate": {
+    "miss": 0.2677250978686385,
+    "over": 3.7481513701609397,
+    "errors": 4.015876468029578
+  },
+  "n_unstable_R1_T79": 17
+}
