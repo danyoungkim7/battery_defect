@@ -1,0 +1,13 @@
+{
+  "roi": "label_roi",
+  "batteries": 114,
+  "defect": 66,
+  "normal": 48,
+  "k_star": 1.0,
+  "band_px": [
+    79.0,
+    79.0
+  ],
+  "k_star_beats_binary_boot": 0.0,
+  "k_star_ties_binary_boot": 1.0
+}
