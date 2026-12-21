@@ -92,7 +92,8 @@ Test 과검이 기준 바로 위에 몰린 이유를 찾고, 애매한 배터리
 | **2장 기준 + 재검 구간** | 0.27 | **1.0** | 1.8% | **145원 (13~374)** |
 
 - 배터리 bootstrap 200회 모두에서 현재 규칙보다 손실이 낮았다. 같은 양을 무작위로 재검하면 오류가 거의 줄지 않으므로, **재검 대상을 점수로 고르는 것**이 효과의 원천이다.
-- 한계: Validation 배터리 114개라 구간이 넓다. 결함이 한 각도에서만 보이는 불량은 이 데이터에 없었다(같은 간격 6장 묶음 317개 중 0개). 그래서 운영 규칙(`configs/final_decision.yaml`)은 바꾸지 않았고, 새 데이터로 확인한 뒤 적용한다.
+- **API 반영:** 이 3단 판정은 추론 서버의 기본 판정이다 (`configs/recheck_policy.yaml`, `src/decision_policy.py`). `POST /inspect`가 `OK / REVIEW / NG`와 판정 이유를 돌려주고, 기존 규칙 판정(`binary_decision`)도 같이 남겨 운영 중 두 규칙을 비교할 수 있다. 서버 코드로 ROI 흔들기 점수를 다시 판정하면 위 표의 미검 0.27 · 과검 1.0 · 재검률 1.8%가 그대로 나온다 (`tests/test_decision_policy.py`). `BATTERY_POLICY=binary`로 기존 규칙으로 되돌릴 수 있다.
+- 한계: Validation 배터리 114개라 구간이 넓다. 결함이 한 각도에서만 보이는 불량은 이 데이터에 없었다(같은 간격 6장 묶음 317개 중 0개). Test 평가 때 고정한 `configs/final_decision.yaml`(모델·79px·비용 가정)은 바꾸지 않았고, 3단 판정 수치는 Validation 기준이라 새 데이터로 한 번 더 확인해야 한다.
 - 코드·결과: `src/recheck_policy.py`, `src/roi_jitter_infer.py`, `src/roi_jitter_analysis.py`, `docs/recheck_policy_results.md`, `reports/recheck_policy/`
 
 ## 4. 시스템
@@ -102,15 +103,17 @@ flowchart LR
     A[배터리 사진 여러 장] --> B[자동 ROI<br/>채도 + 국소 어두움]
     B --> C[U-Net ResNet34<br/>608×224]
     C --> D[결함 확률맵]
-    D --> E[최대 결함 덩어리 면적]
-    E --> F{≥ 79px?}
-    F -->|하나라도 예| G[배터리 NG]
-    F -->|모두 아니오| H[배터리 OK]
+    D --> E[사진별 최대 결함 덩어리 면적]
+    E --> F{두 번째로 높은 점수 s2}
+    F -->|s2 < 39.5px| H[배터리 OK]
+    F -->|39.5 ≤ s2 < 158px| R[REVIEW<br/>작업자 재검]
+    F -->|s2 ≥ 158px| G[배터리 NG]
 ```
 
 - **자동 ROI** (`src/auto_roi.py`): 학습 때는 라벨 외곽선으로 잘랐지만, 라인에는 라벨이 없다. 영상처리로 배터리 영역을 찾고, 4,416장에서 라벨 ROI와 **IoU 평균 0.972**를 확인했다.
   - 채도만 쓰자 회색 배터리에서 실패 → 어두운 정도 추가 → 어두운 배경 사진에서 실패 → "주변보다 어두운 정도"(black-hat)로 해결.
-- **FastAPI 서버** (`src/serve.py`, `src/inspector.py`): `POST /inspect`(사진 여러 장 → 배터리 판정, 결함 위치 이미지, 처리 시간), `GET /stats`(검사 기록: OK/NG 비율, 처리 시간 p95), `GET /`(업로드 화면), `/docs`(API 문서). 서버와 평가 스크립트가 **같은 판정 파일**을 읽는다.
+- **FastAPI 서버** (`src/serve.py`, `src/inspector.py`): `POST /inspect`(사진 여러 장 → 배터리 3단 판정 OK/REVIEW/NG와 판정 이유, 결함 위치 이미지, 처리 시간), `GET /stats`(검사 기록: OK/재검/NG 비율, 기존 규칙과 판정이 다른 비율, 처리 시간 p95), `GET /`(업로드 화면), `/docs`(API 문서). 서버와 분석 스크립트가 **같은 판정 파일·같은 판정 함수**(`src/decision_policy.py`)를 쓴다.
+  - 사진이 2장 미만이거나 배터리 영역을 못 찾은 사진이 있으면 자동 OK를 내지 않고 REVIEW로 보낸다 (분석 데이터에 없던 입력이라 정책 근거가 없음).
 - **ONNX** (`src/export_onnx.py`): 변환 전후 판정 일치와 속도를 비교했다 (EXP 08, Validation 765장, 모델 추론만, 사진 1장).
   - **판정이 바뀐 사진 0장, 배터리 0개** (확률 최대 차이 1.9e-5)
   - CPU(8스레드): PyTorch 118.5ms → **ONNX Runtime 82.3ms (1.44배)** — GPU 없는 검사 PC에서도 사진 1장 0.1초 이내
@@ -142,7 +145,10 @@ python src/cost_analysis.py --exp exp08_smp_r34_v2_aug_608
 python src/final_evaluate.py --split test --allow-test --auto-roi
 
 # 서버
-uvicorn serve:app --app-dir src --port 8000      # → http://localhost:8000
+uvicorn serve:app --app-dir src --port 8000      # → http://localhost:8000  (기본: 3단 판정)
+# 기존 규칙으로: BATTERY_POLICY=binary uvicorn ...   (PowerShell: $env:BATTERY_POLICY='binary')
+# 판정 정책·API 테스트 (모델 가중치 없이 실행)
+python -m pytest tests
 # 또는 Docker
 docker build -t battery-inspector .
 docker run --rm -p 8000:8000 -v "$PWD/checkpoints:/app/checkpoints:ro" battery-inspector
