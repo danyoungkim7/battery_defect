@@ -1,9 +1,12 @@
 """배터리 외관 검사 파이프라인 (서버·데모·ONNX 비교에서 공통으로 쓴다).
 
 사진 1장 → 자동 ROI → 모델 → 확률맵 → 결함 덩어리 점수 → OK/NG
-배터리 1개(사진 여러 장) → 사진 중 하나라도 NG면 NG
+배터리 1개(사진 여러 장) → 배터리 판정 정책(src/decision_policy.py)
+  - three_way (기본): 두 번째로 높은 사진 점수로 OK / REVIEW(작업자 재검) / NG
+  - binary          : 기존 규칙, 사진 중 하나라도 NG면 NG
 
-판정 규칙은 configs/final_decision.yaml을 그대로 읽는다 (평가와 서버가 같은 규칙을 쓰도록).
+모델·점수·79px 기준은 configs/final_decision.yaml, 3단 판정 구간은 configs/recheck_policy.yaml을 읽는다
+(평가·분석과 서버가 같은 규칙을 쓰도록).
 """
 
 import sys
@@ -23,14 +26,17 @@ sys.path.insert(0, str(SRC_DIR))
 
 from auto_roi import find_battery_bbox  # noqa: E402
 from dataset import to_hw  # noqa: E402
+from decision_policy import load_policy  # noqa: E402
 from models import load_trained_model  # noqa: E402
 from score_images import image_scores  # noqa: E402
 
 
 class BatteryInspector:
 
-    def __init__(self, decision_path='configs/final_decision.yaml', model_name=None, device=None):
+    def __init__(self, decision_path='configs/final_decision.yaml', model_name=None, device=None, policy=None):
         decision = yaml.safe_load((PROJECT_ROOT / decision_path).read_text(encoding='utf-8'))
+        self.policy = load_policy(policy, decision_path)
+        self.binary_policy = load_policy('binary', decision_path)
         self.model_name = model_name or decision['model']
         self.score_key = decision['decision']['score']
         self.threshold = float(decision['decision']['threshold'])
@@ -100,16 +106,28 @@ class BatteryInspector:
         return result, probability
 
     def inspect_battery(self, images_bgr):
-        """같은 배터리의 사진 여러 장 → 배터리 판정"""
+        """같은 배터리의 사진 여러 장 → 배터리 판정 (self.policy) + 기존 규칙 판정(비교용)"""
         results, probs = [], []
         for image in images_bgr:
             r, p = self.inspect_image(image)
             results.append(r)
             probs.append(p)
-        ng = any(r['decision'] in ('NG', 'NO_BATTERY') for r in results)
-        return {'battery_decision': 'NG' if ng else 'OK',
-                'rule': f'사진 중 하나라도 {self.score_key} >= {self.threshold:g} 이면 NG',
-                'images': results}, probs
+        return {**aggregate(results, self.policy, self.binary_policy), 'images': results}, probs
+
+
+def aggregate(image_results, policy, binary_policy):
+    """사진별 결과 → 배터리 판정. 사진별 decision(79px 기준 OK/NG)은 그대로 두고 배터리 단위만 정책으로 정한다."""
+    scores = [r['score'] for r in image_results if 'score' in r]
+    n_no_battery = sum(r['decision'] == 'NO_BATTERY' for r in image_results)
+    decision, reason, info = policy.decide(scores, n_no_battery)
+    out = {'battery_decision': decision, 'decision_reason': reason, 'policy': policy.name,
+           'rule': policy.describe(), **info}
+    if policy.name == 'three_way':
+        out['review_band_px'] = list(policy.review_band)
+    if policy.name != 'binary':
+        # 기존 규칙으로는 어떻게 나왔을지 같이 남긴다 (운영 중 두 규칙 비교용)
+        out['binary_decision'] = binary_policy.decide(scores, n_no_battery)[0]
+    return out
 
 
 def draw_overlay(image_bgr, probability, result):

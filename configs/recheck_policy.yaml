@@ -1,0 +1,20 @@
+# 서빙 판정 정책: 3단 판정 (OK / REVIEW / NG)
+# 근거: docs/recheck_policy_prereg.md "추가 3" (결과 계산 전에 고정), docs/recheck_policy_results.md 5절
+#   ROI 흔들기 11회 × 배터리 bootstrap 200회, Validation만:
+#   기존 규칙 403원 (95% 201~693) → 이 정책 145원 (95% 13~374), 재검률 1.8%
+# configs/final_decision.yaml(모델·점수·79px·비용 가정)은 Test 평가 때 고정한 파일이라 바꾸지 않고,
+# 배터리 단위 집계 규칙만 이 파일에서 정한다. 서버는 기본으로 이 정책을 쓰고,
+# BATTERY_POLICY=binary 로 기존 규칙("1장이라도 79px 이상이면 NG")으로 되돌릴 수 있다.
+
+policy: three_way
+
+aggregation: second_highest   # 배터리 점수 = 사진 점수 중 두 번째로 높은 값 (2장 이상 기준)
+threshold: 79                 # final_decision.yaml과 같은 79px
+k: 2.0                        # 재검 구간 = [79/k, 79*k) = [39.5, 158) px
+min_images: 2                 # 점수를 낸 사진이 2장 미만이면 두 번째 점수를 정할 수 없다 → 아래 규칙
+
+# 사진이 2장 미만이거나 배터리 영역을 못 찾은 사진이 있으면 자동 OK를 내지 않는다.
+# (분석 데이터에는 없던 입력이라 정책 근거가 없다 → 사람이 본다)
+#   - 2장 미만: 그 사진 점수가 재검 하한(39.5px) 이상이면 REVIEW, 아니면 OK
+#   - 배터리 영역을 못 찾은 사진(NO_BATTERY)이 있으면: 다른 사진으로 NG가 나지 않는 한 REVIEW
+review_cost: 1000             # 재검 비용 가정 (원/배터리), 기대 손실 계산과 같은 값

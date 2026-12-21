@@ -61,6 +61,7 @@
 - [x] 자동 ROI 판정 확인: Test 놓친 0/68, 과검 4/47, 421원 (발견 사항 ⑨-2)
 - [x] FastAPI 추론 서버 + 업로드 화면 + 검사 기록/통계 (발견 사항 ⑩)
 - [x] 학원 서버 데모: 438 NG / 1057 OK / 936 NG(과검), GPU 사진당 약 20~55ms (발견 사항 ⑩-2)
+- [x] 3단 판정(2장 기준 + 재검 구간 40~158px)을 API 기본 판정으로 반영 (발견 사항 ⑩-3)
 - [x] ONNX 변환·비교 스크립트 (발견 사항 ⑪) — 집 확인: 판정 변화 0, CPU 4.7배
 - [x] EXP 08 ONNX: 판정 변화 0, CPU 118.5 → 82.3ms (1.44배), GPU 8.7ms (발견 사항 ⑪-2)
 - [x] Dockerfile + .dockerignore (CPU 서버 이미지, 가중치는 폴더 연결) — 이 PC에 Docker가 없어 빌드는 미확인
@@ -372,6 +373,14 @@ git push
   - 서버 시작 때 예열(warm-up)을 추가했다 (`inspector.warmup`). 매 요청 첫 장 지연이 남는지는 다음 실행에서 확인.
 - 검사 기록 화면(`demo_4_history.png`): 배터리 3개, NG 2개, 사진당 평균 85ms (p95 117ms).
 
+**⑩-3 3단 판정 API 반영 (2026-12-21, `configs/recheck_policy.yaml`, `src/decision_policy.py`)**
+- `POST /inspect`의 배터리 판정이 `OK / REVIEW(작업자 재검) / NG`로 바뀌었다. 두 번째로 높은 사진 점수 s2 기준: s2 < 39.5px → OK, 39.5~158px → REVIEW, 158px 이상 → NG (`docs/recheck_policy_results.md` 5절에서 사전 규칙으로 고른 정책).
+- 응답에 `decision_reason`, `max_score`, `second_score`, 기존 규칙 판정 `binary_decision`을 함께 돌려준다. 검사 기록에도 두 판정을 남겨 `/stats`에서 재검 비율과 "기존 규칙과 다른 비율"을 본다.
+- 사진별 판정(79px 기준 OK/NG)과 `configs/final_decision.yaml`은 그대로다. 배터리 단위 집계만 바꿨다.
+- 분석 데이터에 없던 입력: 사진 2장 미만, 배터리 영역을 못 찾은 사진 → 자동 OK 대신 REVIEW.
+- 확인: 서버와 같은 판정 함수로 ROI 흔들기 점수(765장 × 11회)를 다시 판정 → 미검 0.27 · 과검 1.0 · 재검률 1.8%로 분석 결과와 같음. API 응답·기록·통계는 가짜 모델로 테스트 (`python -m pytest tests`, 21개 통과). 실제 가중치로 서버를 띄운 확인은 아직 하지 않았다.
+- 되돌리기: `BATTERY_POLICY=binary`.
+
 **⑪ ONNX 변환 전후 비교 (`src/export_onnx.py` → `reports/<모델>/onnx/comparison.md`)**
 - 왜: 라인의 검사 PC는 GPU가 없거나 PyTorch 설치가 어려운 경우가 많다. ONNX Runtime은 가볍고 C++/C#에서도 쓸 수 있다.
 - 비교 방법: 같은 ROI 입력으로 두 모델을 돌려 **확률 차이, 판정 점수(원본 해상도 px) 차이, 사진·배터리 판정이 바뀐 수**를 센다. 속도는 모델 추론만(전·후처리 제외), 사진 1장, 예열 후 반복 측정의 중앙값·p95.
@@ -439,6 +448,7 @@ git push
 |---|---|---|
 | 2026-12-16 | 최종 지표를 픽셀 Dice → 배터리 단위 미검률·과검률로 변경 | 공장 판정은 배터리 단위 OK/NG |
 | 2026-12-16 | 선배 프로젝트 구조(모델 나열·대시보드)를 따라가지 않음 | 검증 깊이로 차별화 |
+| 2026-12-21 | API 기본 판정을 3단 판정(2장 기준 + 재검 40~158px)으로 변경, 기존 규칙은 `binary_decision`으로 함께 기록 | ROI 흔들기 Validation에서 기대 손실 403 → 145원, bootstrap 200회 모두 낮음. 새 데이터 확인 전이라 두 규칙을 나란히 기록 |
 
 ---
 
