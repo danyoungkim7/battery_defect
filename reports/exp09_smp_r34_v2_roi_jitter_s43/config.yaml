@@ -1,0 +1,25 @@
+name: exp09_smp_r34_v2_roi_jitter_s43
+data:
+  version: _v2
+  size:
+  - 608
+  - 224
+  padding: 0.05
+model:
+  name: smp_unet
+  encoder: resnet34
+  encoder_weights: imagenet
+train:
+  epochs: 30
+  batch_size: 8
+  lr: 0.0003
+  loss: bce_dice
+  seed: 43
+  amp: true
+augment:
+  hflip: true
+  brightness: 0.15
+  contrast: 0.15
+  saturation: 0.2
+  hue: 0.1
+  roi_jitter: 0.05

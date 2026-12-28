@@ -1,0 +1,32 @@
+# EXP 09: 학습 때 ROI 상자의 위치와 크기를 바꾼다 (±5%)
+# 배경: 추론 때 상자를 ±3% 바꾸면 정상 배터리 48개 중 16개의 판정이 뒤집혔다. 픽셀은 그대로 두고 입력 창만 옮겨도
+#       뒤집혔으므로 흔들림은 모델 안에서도 생긴다 (docs/flip_diagnosis_results.md).
+#       기존 학습은 항상 라벨 상자 그대로만 보았다.
+# EXP 08과 바뀐 것: augment.roi_jitter 하나.
+# 폭 ±5%의 근거: Validation에서 자동 ROI와 라벨 상자의 차이는 95%가 중심 1.8%, 높이 1.8%, 너비 3.3% 안이다.
+#       여기에 평가 때 흔드는 ±3%를 더하면 중심은 약 4.8%라 5%로 덮인다 (너비는 드물게 넘는다).
+#       다른 값은 시도하지 않는다.
+# 비교 기준: docs/robust_training_prereg.md
+name: exp09_smp_r34_v2_roi_jitter
+data:
+  version: _v2
+  size: [608, 224]     # [높이, 너비]
+  padding: 0.05
+model:
+  name: smp_unet
+  encoder: resnet34
+  encoder_weights: imagenet
+train:
+  epochs: 30
+  batch_size: 8
+  lr: 0.0003
+  loss: bce_dice
+  seed: 42
+  amp: true
+augment:
+  hflip: true
+  brightness: 0.15
+  contrast: 0.15
+  saturation: 0.2
+  hue: 0.1
+  roi_jitter: 0.05

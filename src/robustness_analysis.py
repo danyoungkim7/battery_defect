@@ -60,7 +60,7 @@ def main():
     normal = ~defect
     boot = Boot(defect)
 
-    per_model, rows, photo_miss = {}, [], []
+    per_model, photo_rate, rows, photo_miss = {}, {}, [], []
     for group, exps in (('base', BASE), ('aug', AUG)):
         for seed, exp in exps.items():
             df = pd.read_csv(Path(a.scores) / f'{exp}.csv').merge(meta[['image_name', 'battery_group', 'defect']], on='image_name', validate='many_to_one')
@@ -75,9 +75,11 @@ def main():
             # 미검 수준을 맞춘 기준 (A)
             t = matched_threshold(F, defect, 3 / 11)
             b = battery_metrics(decide(F, t), defect)
+            if np.isnan(t):          # 어떤 기준으로도 미검 수준을 맞출 수 없는 모델은 비교에서 뺀다
+                b = {k: np.full(len(bats), np.nan) for k in b}
             per_model[group, seed, 'A_matched'] = b
-            rows.append({'training': group, 'seed': seed, 'rule': 'A_matched', **{k: float(np.nanmean(x)) for k, x in b.items()},
-                         'threshold': t, 'mean_miss_count': mean_miss(F, defect, t), 'mean_over_count': float(np.nanmean(b['over']) * normal.sum())})
+            rows.append({'training': group, 'seed': seed, 'rule': 'A_matched', **{k: float(x[~np.isnan(x)].mean()) if (~np.isnan(x)).any() else np.nan for k, x in b.items()},
+                         'threshold': t, 'mean_miss_count': np.nan if np.isnan(t) else mean_miss(F, defect, t), 'mean_over_count': np.nan if np.isnan(t) else float(np.nanmean(b['over']) * normal.sum())})
             # 사진 점수의 변화 폭
             p = df.pivot(index='image_name', columns='jitter', values='cc_050')
             u, w = p[[0]].to_numpy(float), p.loc[:, 1:].to_numpy(float)
@@ -90,6 +92,7 @@ def main():
                 q = (p[mask] < T0)
                 photo_miss.append({'training': group, 'seed': seed, 'photos': name, 'n': int(mask.sum()),
                                    'miss_round0': int(q[0].sum()), 'miss_rate_11rounds': float(q.to_numpy().mean())})
+                photo_rate[group, seed, name] = q.mean(axis=1)
                 q.mean(axis=1).rename('miss_rate').reset_index().assign(training=group, seed=seed, group=name).to_csv(
                     out / f'photo_miss_{name}_{group}_{seed}.csv', index=False)
     pd.DataFrame(rows).to_csv(out / 'per_model.csv', index=False)
@@ -97,16 +100,42 @@ def main():
 
     # 방식별 3개 평균의 차이 (증강 - 기존)
     diff = []
-    for seeds, scope in (((42, 43, 44), 'all_seeds'), ((43, 44), 'without_seed42')):
+    for all_seeds, scope in (((42, 43, 44), 'all_seeds'), ((43, 44), 'without_seed42')):
         for rule in ('A', 'B', 'C', 'D', 'A_matched', 'score'):
+            # 두 방식 모두 값이 있는 seed만 짝지어 비교한다 (A_matched는 기준이 없는 모델이 있다)
+            seeds = [s for s in all_seeds if all(any(np.isfinite(x).any() for x in per_model[g, s, rule].values()) for g in ('base', 'aug'))]
+            if not seeds:
+                continue
             for metric in per_model['base', 42, rule]:
                 mean = {g: np.mean([per_model[g, s, rule][metric] for s in seeds], axis=0) for g in ('base', 'aug')}
                 x = mean['aug'] - mean['base']
                 each = [float(np.nanmean(per_model['aug', s, rule][metric]) - np.nanmean(per_model['base', s, rule][metric])) for s in seeds]
                 e = summarize(*boot.means(x, ~np.isnan(x)))
-                diff.append({'scope': scope, 'rule': rule, 'metric': metric, 'base': float(np.nanmean(mean['base'])),
+                diff.append({'scope': scope, 'rule': rule, 'metric': metric, 'seeds': len(seeds), 'base': float(np.nanmean(mean['base'])),
                              'aug': float(np.nanmean(mean['aug'])), 'diff': e['value'], 'lo': e['lo'], 'hi': e['hi'],
                              'seed_diffs': json.dumps([round(z, 5) for z in each])})
+            if rule in 'ABCD':          # 기대 손실: 미검·과검·재검 비율의 선형 결합이라 bootstrap 평균에서 바로 계산
+                parts = {}
+                for g in ('base', 'aug'):
+                    avg = {k: np.mean([per_model[g, s, rule][k] for s in seeds], axis=0) for k in ('miss', 'over', 'review_defect', 'review_normal')}
+                    bm = {k: boot.means(x, ~np.isnan(x)) for k, x in avg.items()}
+                    parts[g] = (loss_from_rates({k: z[0] for k, z in bm.items()}, cost), loss_from_rates({k: z[1] for k, z in bm.items()}, cost))
+                e = summarize(parts['aug'][0] - parts['base'][0], parts['aug'][1] - parts['base'][1])
+                one = lambda g, s: loss_from_rates({k: float(np.nanmean(x)) for k, x in per_model[g, s, rule].items()}, cost)
+                diff.append({'scope': scope, 'rule': rule, 'metric': 'expected_loss', 'seeds': len(seeds), 'base': parts['base'][0],
+                             'aug': parts['aug'][0], 'diff': e['value'], 'lo': e['lo'], 'hi': e['hi'],
+                             'seed_diffs': json.dumps([round(one('aug', s) - one('base', s), 2) for s in seeds])})
+        # 결함 사진 미검률: 사진은 배터리로 묶어 다시 뽑는다
+        for name in ('small_lt_0.1pct', 'all_defect_photos'):
+            q = {(g, s): photo_rate[g, s, name] for g in ('base', 'aug') for s in all_seeds}
+            m = {g: pd.concat([q[g, s] for s in all_seeds], axis=1).mean(axis=1) for g in ('base', 'aug')}
+            grp = (m['aug'] - m['base']).groupby(meta.set_index('image_name')['battery_group'])
+            tot, n = grp.sum().reindex(bats).fillna(0).to_numpy(), grp.size().reindex(bats).fillna(0).to_numpy()
+            with np.errstate(invalid='ignore'):
+                e = summarize(tot.sum() / n.sum(), (boot.w @ tot) / (boot.w @ n))
+            diff.append({'scope': scope, 'rule': 'photo79', 'metric': f'photo_miss_{name}', 'seeds': len(all_seeds), 'base': m['base'].mean(),
+                         'aug': m['aug'].mean(), 'diff': e['value'], 'lo': e['lo'], 'hi': e['hi'],
+                         'seed_diffs': json.dumps([round(float(q['aug', s].mean() - q['base', s].mean()), 5) for s in all_seeds])})
     d = pd.DataFrame(diff)
     d.to_csv(out / 'aug_vs_base.csv', index=False)
     keep = d[(d['scope'] == 'all_seeds') & d['rule'].isin(['A', 'D', 'score']) & d['metric'].isin(
