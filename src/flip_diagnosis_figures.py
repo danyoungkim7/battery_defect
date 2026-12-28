@@ -34,7 +34,7 @@ def impact(src, out):
         c = BLUE if r['lo'] > 0 else GRAY
         ax.plot([r['lo'] * 100, r['hi'] * 100], [i, i], color=c, lw=2, solid_capstyle='round')
         ax.plot(r['value'] * 100, i, 'o', color=c, ms=8, mec='white', mew=1.5)
-        ax.annotate(f"{r['value'] * 100:.0f}%", (r['value'] * 100, i), xytext=(0, 8), textcoords='offset points',
+        ax.annotate(f"{r['value'] * 100:.0f}%", (r['value'] * 100, i), xytext=(0, 9), textcoords='offset points',
                     ha='center', fontsize=9)
     ax.axvline(0, color='#666666', lw=1)
     ax.set_yticks(range(len(d)), [NAMES[k] for k in d.index])
@@ -44,7 +44,7 @@ def impact(src, out):
     ax.set_axisbelow(True)
     ax.set_xlabel('그 요소를 없앴을 때 판정 변경률이 줄어든 비율 (%, 선은 95% 구간)')
     ax.set_title('단계별 영향 (정상 배터리 48개, A 방식)', loc='left', fontsize=11, fontweight='bold')
-    fig.text(0.01, 0.01, '파랑: 구간 하한이 0보다 큼. 회색: 0을 포함하거나 음수.', fontsize=8, color='#666666')
+    fig.text(0.01, 0.01, '파랑: 구간 하한이 0보다 큼. 단, ③ 가장자리·패딩은 음수가 나올 수 없는 계산이라 하한이 0을 넘기 쉽다.', fontsize=8, color='#666666')
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     fig.savefig(out / 'stage_impact.png')
 
