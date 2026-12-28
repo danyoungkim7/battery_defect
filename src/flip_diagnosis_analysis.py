@@ -357,6 +357,16 @@ def main():
     result['transitions'] = {
         'normal_OK-NG_change': {f'{p}->{q}': diff(okng[q], okng[p]) for p, q in ('AC', 'CD', 'AB', 'BD', 'AD')},
         'C->D': pair_change('C', 'D'), 'A->B': pair_change('A', 'B')}
+    # 미검·과검·재검 변화량 (수정 1의 4번: 변화량과 배터리 단위 95% 구간을 함께)
+    ch = []
+    for p, q in ('AB', 'AC', 'AD', 'CD', 'BD'):
+        for metric, code, mask in (('miss', OK, defect), ('over', NG, normal),
+                                   ('review_defect', REVIEW, defect), ('review_normal', REVIEW, normal)):
+            x = (D[q] == code).mean(axis=0) - (D[p] == code).mean(axis=0)
+            v = summarize(*boot.means(x, mask))
+            ch.append({'from': p, 'to': q, 'metric': metric, 'mean_count_change': x[mask].sum(),
+                       **{f'rate_change_{k}': z for k, z in v.items()}})
+    pd.DataFrame(ch).to_csv(out / 'metric_change_ABCD.csv', index=False)
     rates = {n: (D[n] == REVIEW).sum(axis=1).mean() / len(bats) for n in ('B', 'D')}
     rand = {}
     for n, src in (('B', 'A'), ('D', 'C')):
