@@ -33,6 +33,7 @@ sys.path.insert(0, str(SRC_DIR))
 
 from models import build_model  # noqa: E402
 from dataset import to_hw  # noqa: E402
+from roi_augment import RoiJitterSource  # noqa: E402
 from roi_dataset import BatteryROIDataset  # noqa: E402
 from training import calculate_metrics  # noqa: E402
 
@@ -206,10 +207,14 @@ def main():
     parser.add_argument('--epochs', type=int, help='config 값을 덮어쓴다 (동작 확인용)')
     parser.add_argument('--limit', type=int, help='split마다 이 장수만 사용 (동작 확인용, 캐시 안 씀)')
     parser.add_argument('--name-suffix', default='', help='실험 이름 뒤에 붙일 문자열')
+    parser.add_argument('--seed', type=int, help='config의 seed를 바꾸고 실험 이름에 _s<seed>를 붙인다')
     args = parser.parse_args()
 
     cfg_path = Path(args.config)
     cfg = yaml.safe_load(cfg_path.read_text(encoding='utf-8'))
+    if args.seed is not None:
+        cfg['train']['seed'] = args.seed
+        cfg['name'] += f'_s{args.seed}'
     name = cfg['name'] + args.name_suffix
     d, t = cfg['data'], cfg['train']
     epochs = args.epochs or t['epochs']
@@ -226,6 +231,20 @@ def main():
     g = torch.Generator().manual_seed(t.get('seed', 42))
     train_loader = DataLoader(TensorDataset(tr[0], tr[1]), batch_size=t['batch_size'],
                               shuffle=True, generator=g, pin_memory=device.type == 'cuda')
+    # ROI 위치·크기 증강: 같은 generator로 사진 순서를 정하므로, seed가 같으면 기존 학습과 순서도 같다
+    aug_cfg = dict(cfg.get('augment') or {})
+    roi_amp = aug_cfg.pop('roi_jitter', 0)
+    roi_source = None
+    if roi_amp:
+        df = pd.read_csv(SPLIT_DIR / f"train{d['version']}.csv", keep_default_na=False)
+        if args.limit:
+            df = df.groupby('is_normal', group_keys=False).head(args.limit // 2).reset_index(drop=True)
+        tag = f"train{d['version']}_wide_pad{d['padding']}_amp{roi_amp}" + (f'_limit{args.limit}' if args.limit else '')
+        roi_source = RoiJitterSource(df, IMAGE_DIR, LABEL_DIR, CACHE_DIR / tag.replace('.', 'p'), d['size'],
+                                     d['padding'], roi_amp, t.get('seed', 42))
+        train_loader = DataLoader(TensorDataset(torch.arange(len(df))), batch_size=t['batch_size'],
+                                  shuffle=True, generator=g)
+        print(f'ROI 위치·크기 증강: ±{roi_amp:.0%}')
     val_loader = DataLoader(TensorDataset(*va), batch_size=t['batch_size'] * 2, shuffle=False)
 
     model = build_model(cfg['model']).to(device)
@@ -240,8 +259,11 @@ def main():
     report_dir = PROJECT_ROOT / 'reports' / name
     ckpt_dir.mkdir(parents=True, exist_ok=True)
     report_dir.mkdir(parents=True, exist_ok=True)
-    shutil.copy(cfg_path, ckpt_dir / 'config.yaml')
-    shutil.copy(cfg_path, report_dir / 'config.yaml')
+    for folder in (ckpt_dir, report_dir):
+        if args.seed is None:
+            shutil.copy(cfg_path, folder / 'config.yaml')
+        else:
+            (folder / 'config.yaml').write_text(yaml.safe_dump(cfg, allow_unicode=True, sort_keys=False), encoding='utf-8')
 
     best_dice, history, start_epoch = -1.0, [], 1
     last_path = ckpt_dir / 'last_model.pth'
@@ -258,10 +280,12 @@ def main():
         start = time.time()
         model.train()
         total, n = 0.0, 0
-        for images, masks in train_loader:
+        if roi_source:
+            roi_source.epoch = epoch
+        for images, masks in (roi_source.batches(train_loader) if roi_source else train_loader):
             images = images.to(device, non_blocking=True).float() / 255
             masks = masks.to(device, non_blocking=True).float()
-            images, masks = augment(images, masks, cfg.get('augment'))
+            images, masks = augment(images, masks, aug_cfg)
             optimizer.zero_grad(set_to_none=True)
             with torch.autocast(device.type, enabled=amp):
                 logits = model(images)

@@ -89,3 +89,15 @@ def test_tta_boxes_independent_and_within_range():
     ev = np.array([I.jitter_box(box, p, 1920, 1080) for p in I.jitter_params(name)])
     assert not any((ev == q).all(axis=1).any() for q in b)                  # 평가용 상자와 겹치지 않는다
     assert np.abs((b[:, 0] + b[:, 2]) / 2 - 900).max() <= 0.03 * 400 + 1
+
+
+def test_roi_augment_matches_eval_jitter_and_stays_in_cache():
+    pytest.importorskip('torch')
+    import flip_diagnosis_infer as I
+    import roi_augment as R
+    for box in ((700, 100, 1100, 900), (0, 0, 380, 1080), (1500, 5, 1920, 1075)):
+        w = R.wide_box(box, 0.05, 1920, 1080)
+        for s in range(300):
+            b = R.jitter_box(box, 0.05, np.random.default_rng(s), 1920, 1080)
+            assert b == I.jitter_box(box, np.random.default_rng(s).uniform(-0.05, 0.05, 4), 1920, 1080)
+            assert w[0] <= b[0] and w[1] <= b[1] and b[2] <= w[2] and b[3] <= w[3]
