@@ -75,3 +75,17 @@ def test_inputs_and_alignment():
         a, b = I.aligned_views(wide[:, 5:85], wide[:, 5 + off:85 + off], off, -1)
         assert a.shape == (152, 75) and np.array_equal(a, b)
     assert I.render(img, (0, 0, 120, 240), size, left=1) is None
+
+
+def test_tta_boxes_independent_and_within_range():
+    pytest.importorskip('torch')
+    import flip_diagnosis_infer as I
+    import flip_diagnosis_median as M
+    name, box = 'RGB_cell_cylindrical_0992_236.png', (700, 100, 1100, 900)
+    b = np.array(M.tta_boxes(name, 0, box, 1920, 1080))
+    assert b.shape == (4, 4)
+    assert np.array_equal(b, M.tta_boxes(name, 0, box, 1920, 1080))         # 다시 돌려도 같다
+    assert not np.array_equal(b, M.tta_boxes(name, 1, box, 1920, 1080))     # 회차마다 다르다
+    ev = np.array([I.jitter_box(box, p, 1920, 1080) for p in I.jitter_params(name)])
+    assert not any((ev == q).all(axis=1).any() for q in b)                  # 평가용 상자와 겹치지 않는다
+    assert np.abs((b[:, 0] + b[:, 2]) / 2 - 900).max() <= 0.03 * 400 + 1
