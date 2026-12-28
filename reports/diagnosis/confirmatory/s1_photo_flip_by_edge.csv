@@ -1,0 +1,10 @@
+defect,touch,cond,photos,photo_flip_rate
+False,False,both,341,0.00967741935483871
+False,False,pos,341,0.007038123167155425
+False,False,size,341,0.005571847507331379
+True,False,both,211,0.008530805687203791
+True,False,pos,211,0.008530805687203791
+True,False,size,211,0.005687203791469194
+True,True,both,213,0.00046948356807511736
+True,True,pos,213,0.0009389671361502347
+True,True,size,213,0.0
