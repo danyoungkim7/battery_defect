@@ -83,3 +83,39 @@ def test_stage_b_split_is_disjoint_and_covers_validation():
     assert not set(s['select']) & set(s['eval']) and set(s['select']) | set(s['eval']) == ids['validation']
     assert not ids['validation'] & (ids['train'] | ids['test']) and not hold & set.union(*ids.values())
     assert len(hold) == 74
+
+
+# ---------------------------------------------------------------- 분석: 배터리 분리와 판정 규칙
+from decision_policy import DecisionPolicy  # noqa: E402
+from diag_analysis import FP_LIMIT, choose, excess, judge  # noqa: E402
+
+
+def test_excess_uses_only_batteries_in_mask():
+    rng = np.random.default_rng(0)
+    hit, touch, mask = rng.random((5, 8)), rng.random((5, 8, 8)), np.arange(8) < 4
+    want = [np.mean([hit[e, i] - np.mean([touch[e, i, j] for j in range(4) if j != i]) for i in range(4)]) for e in range(5)]
+    assert np.allclose(excess(hit, touch, mask), want)
+    hit2, touch2 = hit.copy(), touch.copy()         # 평가하는 쪽 배터리의 예측과 라벨을 모두 바꿔도 고르는 쪽 값은 그대로다
+    hit2[:, 4:], touch2[:, 4:], touch2[:, :, 4:] = 9, 9, 9
+    assert np.array_equal(excess(hit, touch, mask), excess(hit2, touch2, mask))
+
+
+def test_choose_never_relaxes_fp_limit():
+    score = np.array([.1, .9, .5])
+    assert choose(score, np.array([0, .5, FP_LIMIT]), by_dice=0) == (2, False)      # 제한을 넘은 epoch은 점수가 높아도 빠진다
+    assert choose(score, np.array([.02, .03, .04]), by_dice=1) == (1, True)         # 모두 넘으면 Dice로 고른 epoch
+
+
+def test_judge_matches_service_policy():
+    rng = np.random.default_rng(1)
+    bat = np.repeat(np.arange(60), rng.integers(1, 6, 60))
+    score = rng.choice([0, 39, 40, 78, 79, 157, 158, 400], (3, len(bat)))
+    defect = np.isin(bat, np.arange(30))
+    out, ids, bad = judge(score, bat, defect)
+    for e in range(3):
+        for j, b in enumerate(ids):
+            for name, policy in (('A', DecisionPolicy('binary', 79)), ('D', DecisionPolicy('three_way', 79, 2.0))):
+                v = policy.decide(score[e, bat == b])[0]
+                assert out[f'{name}_miss'][e, j] == (bad[j] and v == 'OK') and out[f'{name}_over'][e, j] == (not bad[j] and v == 'NG')
+                if name == 'D':
+                    assert out['D_review'][e, j] == (v == 'REVIEW')

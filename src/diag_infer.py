@@ -13,10 +13,15 @@
     score       가장 큰 덩어리 면적 (px)             located     라벨과 겹치는 덩어리 중 가장 큰 면적 (0이면 겹침 없음)
     near        라벨을 10px 넓혔을 때의 같은 값        cover       79px 이상 덩어리가 덮은 라벨 픽셀 수
     tp, fp, fn, far_px                              원본 해상도 픽셀 수 (far_px: 넓힌 라벨 밖)
-    map_hit, chance   608x224에서의 위치 일치와 우연히 겹칠 확률 (미세 결함 사진만, 나머지는 nan)
+    map_hit     608x224에서의 위치 일치 (미세 결함 사진만, 나머지는 nan)
+    touch       미세 결함 사진 x 라벨 배터리: 그 배터리의 미세 결함 라벨 가운데 이 사진의 예측과 겹치는 개수 (자기 배터리 포함)
+                우연히 겹칠 확률은 여기서 정하지 않는다. 분석할 때 고르는 쪽과 평가하는 쪽에서 각자의 배터리 라벨만으로 계산한다
+    touch_batteries, touch_labels   touch의 열에 해당하는 배터리 번호와 라벨 수
+emabn은 Dice 선택에 쓸 label_roi_emabn/e01.npz도 함께 저장한다
 
 사용 예:
     python src/diag_infer.py --runs diag_a_s101 diag_a_s102
+    python src/diag_infer.py --runs diag_a_s101 --ema-bn-all     # BN 차이가 기준을 넘었을 때: EMA의 모든 epoch을 BN 재계산으로 평가
 """
 
 import argparse
@@ -30,10 +35,12 @@ import pandas as pd
 import torch
 import torch.nn.functional as F
 import yaml
+from torch.utils.data import DataLoader, TensorDataset
 
 import train as T
 from checkpoint_compare_infer import load_photo
 from diag_common import guard, recompute_bn
+from diag_train import photo_counts
 from models import build_model
 
 ROOT = T.PROJECT_ROOT
@@ -90,11 +97,9 @@ class Evaluator:
         h, w = self.x.shape[2:]
         self.thr = [T0 * h * w / self.photos[i]['label'].size for i in self.small]
         self.donor = torch.from_numpy(np.stack([self.photos[i]['small'].ravel() for i in self.small])).float().to(device)
-        # 우연 겹침: 다른 배터리의 미세 결함 라벨을 대신 놓는다. 배터리마다 같은 비중을 준다
         b = table['battery_id'].to_numpy()[self.small]
-        count = pd.Series(b).map(pd.Series(b).value_counts()).to_numpy()
-        wt = (b[:, None] != b[None]) / count[None]
-        self.donor_weight = torch.from_numpy(wt / wt.sum(1, keepdims=True)).float().to(device)
+        self.donor_ids = np.unique(b)
+        self.donor_onehot = torch.from_numpy((b[:, None] == self.donor_ids[None])).float().to(device)     # 라벨 x 배터리
         print(f'사진 {len(table)}장 읽음 ({time.time() - began:.0f}s), 미세 결함 {len(self.small)}장', flush=True)
 
     @torch.inference_mode()
@@ -114,19 +119,21 @@ class Evaluator:
                     if k in where:
                         big[where[k]] = big_mask(low[k - i], self.thr[where[k]]).ravel()
         out = {c: np.array([r[j] for r in rows], np.int32) for j, c in enumerate(PIXEL)}
-        hit, chance = np.full(len(rows), np.nan, np.float32), np.full(len(rows), np.nan, np.float32)
+        hit, touch_count = np.full(len(rows), np.nan, np.float32), np.zeros((0, 0), np.uint8)
         if len(self.small):
             b = torch.from_numpy(np.stack([big[k] for k in range(len(self.small))])).float().to(self.device)
             touch = ((b @ self.donor.T) > 0).float()
             hit[self.small] = touch.diagonal().cpu().numpy()
-            chance[self.small] = (touch * self.donor_weight).sum(1).cpu().numpy()
-        return {**out, 'map_hit': hit, 'chance': chance}
+            touch_count = (touch @ self.donor_onehot).round().cpu().numpy().astype(np.uint8)
+        return {**out, 'map_hit': hit, 'touch': touch_count, 'touch_batteries': self.donor_ids,
+                'touch_labels': self.donor_onehot.sum(0).cpu().numpy().astype(np.int32)}
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--runs', nargs='+', required=True)
     ap.add_argument('--extra', default=str(ROOT / 'data/diag_extra'))
+    ap.add_argument('--ema-bn-all', action='store_true', help='EMA의 1~30 epoch을 모두 BN 재계산으로 평가한다')
     ap.add_argument('--limit', type=int, help='동작 확인용')
     a = ap.parse_args()
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
@@ -136,7 +143,7 @@ def main():
         table = table.groupby(['folder', 'small'], group_keys=False).head(a.limit).reset_index(drop=True)
     jobs = []
     for run in a.runs:
-        for kind, epochs in KINDS.items():
+        for kind, epochs in (KINDS | ({'emabn': range(1, 31)} if a.ema_bn_all else {})).items():
             for e in epochs:
                 src = ROOT / 'checkpoints' / run / f"{kind[:3]}_e{e:02d}.pth"
                 dst = ROOT / 'reports' / run / 'photo' / f'{kind}_e{e:02d}.npz'
@@ -150,7 +157,7 @@ def main():
     extra = Path(a.extra)
     ev = Evaluator(table, {'main': (T.IMAGE_DIR, T.LABEL_DIR), 'extra': (extra / 'images', extra / 'labels')}, d['size'], d['padding'], device)
     model = build_model(cfg['model'], pretrained=False).to(device).eval()
-    bn_data, began = None, time.time()
+    bn_data, val_loader, began = None, None, time.time()
     for k, (run, kind, e, src, dst) in enumerate(jobs, 1):
         model.load_state_dict(torch.load(src, map_location=device, weights_only=True))
         if kind.endswith('bn'):
@@ -161,6 +168,12 @@ def main():
                 del tr
             recompute_bn(model, *bn_data, T.augment, cfg.get('augment'), device, amp)
         model.eval()
+        if kind == 'emabn':
+            if val_loader is None:
+                val_loader = DataLoader(TensorDataset(*T.load_split('validation', d['version'], d['size'], d['padding'])), batch_size=16)
+            lr = dst.parent.parent / 'label_roi_emabn'
+            lr.mkdir(parents=True, exist_ok=True)
+            np.savez_compressed(lr / f'e{e:02d}.npz', ema=photo_counts(model, val_loader, device, amp))
         dst.parent.mkdir(parents=True, exist_ok=True)
         table.drop(columns='folder').to_csv(dst.parent.parent / 'photos.csv', index=False)
         tmp = dst.with_suffix('.tmp.npz')
