@@ -151,3 +151,25 @@ def test_stage_b_needs_ten_runs(tmp_path, monkeypatch):
     assert 'B단계 통과' not in S.write_verdict(plan, table[:9])
     table['new_D_miss'] = 1.0
     assert 'B단계 통과하지 못함' in S.write_verdict(plan, table)
+
+
+# ema_confirm
+def ema_table(n, gain):
+    import pandas as pd
+    rng = np.random.default_rng(0)
+    table = pd.DataFrame({'base_missed': rng.normal(70, 20, n), 'new_missed': rng.normal(65, 5, n)})
+    for name in ['excess', 'clean_fp', 'D_miss', 'D_over']:
+        table[f'base_{name}'] = 0.5
+        table[f'new_{name}'] = 0.5 + rng.normal(0, 0.001, n)
+    table['new_excess'] += gain
+    return table
+
+
+def test_ema_confirm_verdict():
+    from ema_confirm import judge_result
+    assert '이득 재현: 확인됨' in judge_result(ema_table(16, 0.02))[0]
+    assert '이득 재현: 확인되지 않음' in judge_result(ema_table(16, -0.02))[0]
+    assert not any(line.startswith('이득 재현') for line in judge_result(ema_table(9, 0.02))[0])
+    worse = ema_table(16, 0.02)
+    worse['new_D_miss'] += 0.02
+    assert '이득 재현: 확인되지 않음' in judge_result(worse)[0]
