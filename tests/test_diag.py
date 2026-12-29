@@ -119,3 +119,35 @@ def test_judge_matches_service_policy():
                 assert out[f'{name}_miss'][e, j] == (bad[j] and v == 'OK') and out[f'{name}_over'][e, j] == (not bad[j] and v == 'NG')
                 if name == 'D':
                     assert out['D_review'][e, j] == (v == 'REVIEW')
+
+
+# stage_b
+def test_stage_b_split_has_no_overlap():
+    from stage_b_infer import load_split
+    select, held = load_split()
+    assert len(select) == 56 and len(held) == 58
+    assert not select & held
+
+
+def test_stage_b_stops_before_deadline(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta
+    import stage_b_run as B
+    monkeypatch.setattr(B, 'OUT', tmp_path)
+    monkeypatch.setattr(B, 'first_estimate', lambda plan: 42)
+    plan = {'runs': 10, 'method': 'ema_last', 'ema_bn': False}
+    assert B.run_b(plan, datetime.now() + timedelta(minutes=30)) == []
+
+
+def test_stage_b_needs_ten_runs(tmp_path, monkeypatch):
+    import pandas as pd
+    import stage_b_analysis as S
+    monkeypatch.setattr(S, 'OUT', tmp_path)
+    names = ['excess', 'clean_fp', 'A_miss', 'A_over', 'D_miss', 'D_over', 'D_review']
+    table = pd.DataFrame({f'base_{n}': [0.0] * 12 for n in names} | {f'new_{n}': [0.0] * 12 for n in names})
+    table['new_excess'] = 0.1
+    table['blocked'] = False
+    plan = {'candidate': 'x', 'runs': 12}
+    assert 'B단계 통과' in S.write_verdict(plan, table)
+    assert 'B단계 통과' not in S.write_verdict(plan, table[:9])
+    table['new_D_miss'] = 1.0
+    assert 'B단계 통과하지 못함' in S.write_verdict(plan, table)
