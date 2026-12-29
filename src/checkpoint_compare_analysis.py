@@ -1,8 +1,4 @@
-"""Best와 Last 체크포인트 비교. 기준: docs/checkpoint_compare_prereg.md
-
-사용 예:
-    python src/checkpoint_compare_analysis.py --pred <checkpoint_compare.zip을 푼 폴더>
-"""
+"""Best/Last 체크포인트 비교 분석. 기준: docs/checkpoint_compare_prereg.md"""
 
 import argparse
 from itertools import combinations
@@ -21,14 +17,14 @@ MAX_FP = 5
 
 
 def located(comps, names, t=T0, on='on_label', min_px=None):
-    """사진마다 t px 이상이면서 라벨과 겹치는 덩어리가 있는지. min_px: 사진별로 필요한 겹친 픽셀 수(합)"""
+    """t px 이상 덩어리가 라벨과 겹치는지. min_px: 필요한 겹침 픽셀 수"""
     big = comps[comps['area'] >= t]
     overlap = big.groupby('image_name')[on].sum().reindex(names, fill_value=0)
     return overlap >= (1 if min_px is None else np.maximum(min_px, 1))
 
 
 def map_detection(prob, labels, box_area, donors):
-    """608x224에서 (실제 검출, 다른 배터리의 라벨로 바꿨을 때의 검출 비율). donors[i]: 사진 i에 쓸 라벨 번호들"""
+    """608x224에서 (실제 검출, 다른 배터리 라벨과의 우연 겹침). donors[i]: 사진 i에 쓸 라벨 번호"""
     h, w = labels.shape[1:]
     hit, chance = [], []
     for i in range(len(prob)):
@@ -124,7 +120,7 @@ def main():
     pd.DataFrame(size_rows).to_csv(out / 'by_size.csv', index=False)
     photo.to_csv(out / 'small_defect_photos.csv', encoding='utf-8-sig')
 
-    # 질문 1: 같은 학습 안의 차이와 seed 사이의 차이
+    # Best-Last 차이와 seed 차이
     diffs = []
 
     def add(kind, x, y, mx, my):

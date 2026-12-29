@@ -1,17 +1,10 @@
-"""체크포인트 진단(A단계) 분석. 기준: docs/checkpoint_diag_prereg.md (학습 전에 고정)
+"""진단 A단계 분석. 기준: docs/checkpoint_diag_prereg.md
 
-고르는 배터리와 평가하는 배터리를 200번 다르게 나눈다. 과검 제한은 고르는 쪽의 새 정상 사진으로만 적용한다.
-주 지표: 배터리별로 평균한 초과 검출률 = 위치 일치 검출 - 우연히 겹칠 확률 (608x224)
-우연히 겹칠 확률은 고르는 쪽과 평가하는 쪽에서 각자의 배터리 라벨만으로 따로 계산한다.
+주 지표 = 배터리별 평균 초과 검출률 (위치 일치 - 우연 겹침, 608x224)
+BN 차이가 기준을 넘으면 status.json에 needs_bn_reeval만 남기고 종료
+    → diag_infer.py --ema-bn-all 실행 후 다시 분석
 
-EMA의 BN 처리 차이가 2%p를 넘으면 status.json에 needs_bn_reeval만 남기고 멈춘다. 대비 결과와 B단계 후보는 내지 않는다.
-diag_infer.py --ema-bn-all로 다시 평가한 뒤 실행하면 EMA를 BN 재계산 결과로 바꾸어 확정한다.
-
-출력 (reports/checkpoint_diag/): status.json, verdict.txt, bn_gap.csv, contrasts.csv, contrasts_by_run.csv, epoch_curves.csv, by_size.csv,
-                                battery_judgement.csv (A와 D 방식의 배터리 단위 미검·과검·재검)
-
-사용 예:
-    python src/diag_analysis.py                          # seed 101~110이 모두 끝났을 때만 실행된다
+출력: reports/checkpoint_diag/
 """
 
 import argparse
@@ -24,10 +17,10 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 RUNS = [f'diag_a_s{s}' for s in range(101, 111)]
 T0, SPLITS, EPOCHS = 79, 200, np.arange(1, 31)
-D_LOW, D_HIGH = 39.5, 158     # D 방식: 두 번째로 높은 사진 점수가 이 사이면 재검 (configs/recheck_policy.yaml)
+D_LOW, D_HIGH = 39.5, 158     # D 재검 구간 (configs/recheck_policy.yaml)
 BN_CHECK = (10, 20, 30)
 LATE, MIDDLE, WINDOW = slice(20, 30), slice(10, 20), slice(10, 30)      # 21~30, 11~20, 11~30 epoch
-FP_LIMIT = 5 / 282              # 고르는 쪽 새 정상 사진의 과검률 상한
+FP_LIMIT = 5 / 282    # 선택용 새 정상 사진의 과검률 상한
 MIN_GAIN, NI, FP_ADD, RELIABLE, HALVED, BN_TOL, BLOCKED_MAX = .05, -.03, .01, .5, 8, .02, .2
 RESULTS = ['contrasts.csv', 'contrasts_by_run.csv', 'epoch_curves.csv', 'by_size.csv', 'battery_judgement.csv']
 T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179,
@@ -37,15 +30,14 @@ SIZE_BINS, SIZE_NAMES = [0, 0.05, 0.1, 0.5, 1, 100], ['<=0.05%', '0.05-0.1%', '0
 
 
 def ci(x):
-    """학습을 표본으로 한 평균과 95% t 구간"""
+    """학습 단위 평균과 95% t 구간"""
     x = np.asarray(x, float)
     half = T975[len(x) - 1] * x.std(ddof=1) / np.sqrt(len(x))
     return x.mean(), x.mean() - half, x.mean() + half
 
 
 def verdict(x, blocked):
-    """세 가지로 읽는다. 지지되지 않은 것과 효과가 없는 것을 구분한다.
-    과검 제한에 막혀 고르지 못한 분할(이득 0)이 20%를 넘으면 이득이 작아도 "없음"이라고 쓰지 않는다"""
+    """blocked: 과검 제한을 만족하는 epoch이 없던 분할의 비율. 이득 0이 섞이므로 많으면 "없음"으로 보지 않음"""
     m, lo, hi = ci(x)
     if lo > 0 and m >= MIN_GAIN:
         return '지지'
@@ -55,8 +47,8 @@ def verdict(x, blocked):
 
 
 def runs_needed(x, shrink=0.75, widen=1.15, power=0.8, reps=20000):
-    """B단계에서 95% 구간이 0보다 클 확률이 80%인 학습 횟수 (10~16, 넘으면 0).
-    고른 후보의 이득은 부풀려지기 쉬워 0.75배로, 한 번만 나누는 B의 편차는 모의실험에서처럼 1.15배로 잡는다"""
+    """B단계 학습 횟수 (10~16, 부족하면 0).
+    shrink: 선택된 후보의 이득 과대 보정, widen: B는 분할이 하나라 편차가 큼 (diag_power.py)"""
     d, sd, rng = np.mean(x) * shrink, np.std(x, ddof=1) * widen, np.random.default_rng(0)
     for n in range(10, 17):
         t = (rng.standard_normal(reps) + d / (sd / np.sqrt(n))) / np.sqrt(rng.chisquare(n - 1, reps) / (n - 1))
@@ -66,16 +58,15 @@ def runs_needed(x, shrink=0.75, widen=1.15, power=0.8, reps=20000):
 
 
 def by_battery(x, bat):
-    """마지막 축(사진)을 배터리 평균으로. (값, 배터리 번호)"""
+    """마지막 축(사진) → 배터리 평균. (값, 배터리 번호)"""
     ids = np.unique(bat)
     return np.stack([x[..., bat == b].mean(-1) for b in ids], -1), ids
 
 
 def excess(hit, touch, mask):
-    """mask에 든 배터리만으로 구한 epoch별 초과 검출률.
+    """epoch별 초과 검출률. 우연 겹침도 mask 안의 배터리 라벨로만 계산
 
-    hit: (epoch, 배터리) 위치 일치 검출률, touch: (epoch, 사진 배터리, 라벨 배터리) 겹치는 라벨의 비율.
-    우연히 겹칠 확률에도 mask 안의 다른 배터리 라벨만 쓴다. mask 밖의 라벨은 결과에 영향을 주지 않는다.
+    hit: (epoch, 배터리), touch: (epoch, 사진 배터리, 라벨 배터리)
     """
     t = touch[:, mask][:, :, mask]
     n = mask.sum()
@@ -84,16 +75,14 @@ def excess(hit, touch, mask):
 
 
 def choose(score, fp_rate, by_dice):
-    """미세 지표로 고른 epoch의 위치와, 과검 제한 때문에 고르지 못했는지.
-    제한을 만족하는 epoch이 없으면 제한을 풀지 않는다. 같은 가중치에서 Dice로 고른 epoch을 그대로 쓴다 (선택 이득 0)."""
+    """(epoch 위치, 제한에 막혔는지). 만족하는 epoch이 없으면 Dice 선택을 그대로 사용"""
     ok = fp_rate <= FP_LIMIT
     return (int(np.where(ok, score, -np.inf).argmax()), False) if ok.any() else (by_dice, True)
 
 
 def judge(score, bat, defect):
-    """배터리 판정. score: (epoch, 사진). (판정별 0/1 배열 dict, 배터리 번호, 불량 배터리 여부)
-    A: 가장 높은 점수가 79px 이상이면 불량. D: 두 번째 점수 39.5px 미만 정상, 158px 이상 불량, 그 사이 재검
-    사진이 한 장뿐인 배터리는 decision_policy.py처럼 D에서 불량으로 자동 판정하지 않는다 (39.5px 이상이면 재검)"""
+    """배터리 판정 (decision_policy.py와 같은 규칙). score: (epoch, 사진)
+    A: 최고 점수 79px, D: 두 번째 점수 39.5 / 158px. 사진이 1장이면 D는 NG를 내지 않음"""
     ids = np.unique(bat)
     bad = np.array([defect[bat == b].any() for b in ids])
     top, second = np.zeros((len(score), len(ids))), np.zeros((len(score), len(ids)))
@@ -105,7 +94,7 @@ def judge(score, bat, defect):
 
 
 def load(root, run, ema_bn=False):
-    """ema_bn: EMA를 BN 재계산 결과로 바꾼다"""
+    """ema_bn: ema 대신 emabn 사용"""
     p = pd.read_csv(root / run / 'photos.csv')
     out = {}
     for kind, epochs in KINDS:
@@ -118,7 +107,7 @@ def load(root, run, ema_bn=False):
 
 
 def bn_gap(root, run):
-    """10, 20, 30 epoch에서 EMA의 BN 통계를 다시 계산했을 때 위치 일치 검출률이 달라지는 크기"""
+    """ema와 emabn의 위치 일치 검출률"""
     p = pd.read_csv(root / run / 'photos.csv')
     small = p['small'].to_numpy()
     rate = lambda kind, e: by_battery((np.load(root / run / 'photo' / f'{kind}_e{e:02d}.npz')['located'][small] >= T0).astype(float),
@@ -127,7 +116,7 @@ def bn_gap(root, run):
 
 
 def splits(strata, n, seed=42):
-    """strata: {이름: 배터리 번호들}. 층마다 절반씩 무작위로 나눈 고르는 쪽 배터리 집합 n개"""
+    """층별로 절반씩 뽑은 선택용 배터리 집합 n개"""
     rng = np.random.default_rng(seed)
     out = []
     for i in range(n):
@@ -157,11 +146,11 @@ def analyse_run(p, d, label_roi, halves):
         ca, da = np.isin(bat[clean], list(s)), np.isin(bat[main], list(s))
         r = {}
         for k in ('raw', 'ema'):
-            # 고르기: 고르는 쪽 배터리의 정보만 쓴다
+            # 선택용 배터리
             tp, fpx, fn = label_roi[k][:, da].sum(1).T
             by_dice = int((2 * tp / (2 * tp + fpx + fn + 1e-8)).argmax())
             by_small, blocked = choose(excess(hit[k], touch[k], a), fp[k][:, ca].mean(1), by_dice)
-            # 평가하기: 평가하는 쪽 배터리의 정보만 쓴다
+            # 평가용 배터리
             y, f = excess(hit[k], touch[k], ~a), fp[k][:, ~ca].mean(1)
             r |= {f'{k}_dice': y[by_dice], f'{k}_small': y[by_small], f'{k}_last': y[-1], f'{k}_mean': y[WINDOW].mean(),
                   f'fp_{k}_dice': f[by_dice], f'fp_{k}_small': f[by_small], f'fp_{k}_last': f[-1],
@@ -220,7 +209,7 @@ def main():
     if missing:
         raise SystemExit(f'중단: 평가가 끝나지 않았다 ({len(missing)}개, 예: {missing[:3]}). 일부 결과만 보고 판단하지 않는다')
 
-    # EMA의 BN 처리를 먼저 정한다. 정해지기 전에는 어떤 대비 결과도 만들지 않는다
+    # BN 처리가 정해지기 전에는 비교 결과를 만들지 않음
     gap = pd.DataFrame([x for r in a.runs for x in bn_gap(root, r)])
     gap.to_csv(out / 'bn_gap.csv', index=False)
     diff = (gap['emabn'] - gap['ema']).abs().mean()
@@ -301,8 +290,8 @@ def main():
              + ('지지' if h2 else '지지되지 않음') + ('' if fp2 else ' (과검 조건 위반)'),
              '참고: EMA에서 선택 이득이 줄어도 불안정성이 근본 원인이라고 쓰지 않는다. 상호작용의 구간과 함께 보고한다']
     s1, s1e, s2 = h1 == '지지' and fp1, h1e == '지지' and fp1e, h2 and fp2
-    order = [x for x, y in ((k[7], s2 and s1e), (k[6], s2), (k[5], s1)) if y]      # 근거가 있는 후보만
-    pick = next((x for x in order if ok and c[x].mean() >= MIN_GAIN), None)     # 기존 방식보다 5%p 이상 좋아야 한다
+    order = [x for x, y in ((k[7], s2 and s1e), (k[6], s2), (k[5], s1)) if y]
+    pick = next((x for x in order if ok and c[x].mean() >= MIN_GAIN), None)
     if pick:
         n = runs_needed(c[pick])
         lines.append(f'B단계 후보: {pick.split(" - 기존")[0]} | 필요한 학습 ' + (f'{n}회' if n else '16회 초과. 진행 여부를 다시 정한다'))

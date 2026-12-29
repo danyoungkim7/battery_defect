@@ -1,16 +1,11 @@
-"""체크포인트 진단용 학습. 학습 방법은 train.py(EXP 08)와 같고, epoch마다 원래 가중치와 EMA 가중치를 저장한다.
-
+"""진단용 학습. EXP 08(train.py)과 같은 설정에 epoch별 raw/EMA 가중치 저장을 추가
 기준: docs/checkpoint_diag_prereg.md
-train.py와 다른 점은 저장과 기록뿐이다. EMA는 옆에서 계산만 하므로 원래 학습에 영향을 주지 않는다.
-끊겨도 같은 명령을 다시 실행하면 난수 상태까지 되돌려 이어서 학습한다.
 
 출력
-    checkpoints/<이름>/raw_e01.pth, ema_e01.pth, ...   epoch별 가중치 (FP32)
-    checkpoints/<이름>/resume.pth                      이어서 학습용 (마지막 epoch만)
-    reports/<이름>/history.csv                         학습 기록
-    reports/<이름>/label_roi/e01.npz ...               Validation 사진별 tp/fp/fn (라벨 ROI, 608x224, Dice 선택용)
+    checkpoints/<이름>/raw_eNN.pth, ema_eNN.pth, resume.pth
+    reports/<이름>/history.csv
+    reports/<이름>/label_roi/eNN.npz    사진별 tp/fp/fn (라벨 ROI, Dice 선택용)
 
-사용 예:
     python src/diag_train.py --config configs/exp08_smp_r34_v2_aug_608.yaml --seed 101 --name diag_a_s101
 """
 
@@ -36,7 +31,7 @@ DECAY = 0.999
 
 @torch.no_grad()
 def photo_counts(model, loader, device, amp):
-    """사진별 (tp, fp, fn). 합치면 train.py의 Validation Dice와 같다."""
+    """사진별 (tp, fp, fn)"""
     model.eval()
     out = []
     for images, masks, _ in loader:
@@ -105,7 +100,7 @@ def main():
     assert all(p.dtype == torch.float32 for p in model.parameters())
     ema = EMA(model, DECAY)
     ema64 = EMA(model, DECAY, torch.float64) if a.check_ema else None
-    twin = copy.deepcopy(model)             # EMA 가중치를 평가할 때만 쓴다. 난수를 쓰지 않게 복사로 만든다
+    twin = copy.deepcopy(model)     # EMA 평가용. build_model을 쓰면 난수가 소비돼 train.py와 달라짐
 
     ckpt, report = T.PROJECT_ROOT / 'checkpoints' / a.name, T.PROJECT_ROOT / 'reports' / a.name
     ckpt.mkdir(parents=True, exist_ok=True)
@@ -140,13 +135,13 @@ def main():
                 logits = model(images)
             loss = criterion(logits.float(), masks)
             scaler.scale(loss).backward()
-            scaler.unscale_(optimizer)          # 기울기 크기를 기록하려고 미리 푼다. 갱신 값은 같다
+            scaler.unscale_(optimizer)      # grad norm 기록용
             norms.append(torch.stack([p.grad.norm() for p in model.parameters() if p.grad is not None]).norm())
             before = scaler.get_scale()
             scaler.step(optimizer)
             scaler.update()
             steps += 1
-            if scaler.get_scale() < before:     # 기울기가 넘쳐 갱신을 건너뛴 step은 EMA에도 넣지 않는다
+            if scaler.get_scale() < before:     # AMP가 건너뛴 step
                 skipped += 1
             else:
                 ema.update(model)
@@ -159,7 +154,7 @@ def main():
 
         twin.load_state_dict(ema.shadow)
         counts = {'raw': photo_counts(model, val_loader, device, amp)}
-        with torch.random.fork_rng(devices=[]):         # DataLoader가 쓰는 난수를 되돌려, 원래 학습이 EMA 평가의 영향을 받지 않게 한다
+        with torch.random.fork_rng(devices=[]):     # DataLoader의 난수 소비가 학습에 영향을 주지 않게
             counts['ema'] = photo_counts(twin, val_loader, device, amp)
         states = {'raw': {k: v.cpu() for k, v in model.state_dict().items()}, 'ema': {k: v.cpu() for k, v in ema.shadow.items()}}
         for kind, state in states.items():

@@ -1,27 +1,24 @@
-"""저장한 epoch별 가중치를 Validation 사진에 적용한다 (진단 A단계, 추론만). 기준: docs/checkpoint_diag_prereg.md
+"""진단 A단계 추론: epoch별 가중치 → 사진별 점수. 기준: docs/checkpoint_diag_prereg.md
 
-상자(자동 ROI)와 원본 해상도 점수 계산은 checkpoint_compare_infer.py와 같다.
-사진: Validation 765장 + 같은 배터리의 다른 각도 313장 (data/diag_extra).
-끊겨도 다시 실행하면 끝난 가중치는 건너뛴다.
+사진: Validation 765장 + 같은 배터리의 다른 각도 313장 (data/diag_extra)
+ROI와 점수 계산은 checkpoint_compare_infer.py와 동일
 
 종류
-    raw, ema        저장한 그대로 (epoch 1~30)
-    rawbn           원래 가중치 + BN 통계만 Train 사진으로 다시 계산 (21~30). 흔들림 중 BN 통계의 몫을 본다
-    emabn           EMA 가중치 + BN 통계 다시 계산 (10, 20, 30). EMA의 BN 처리 방식 검증
+    raw, ema    저장된 가중치 (epoch 1~30)
+    rawbn       raw + BN 통계 재계산 (21~30)
+    emabn       ema + BN 통계 재계산 (10, 20, 30)
 
-출력 (reports/<이름>/photo/<종류>_e01.npz): 사진별
-    score       가장 큰 덩어리 면적 (px)             located     라벨과 겹치는 덩어리 중 가장 큰 면적 (0이면 겹침 없음)
-    near        라벨을 10px 넓혔을 때의 같은 값        cover       79px 이상 덩어리가 덮은 라벨 픽셀 수
-    tp, fp, fn, far_px                              원본 해상도 픽셀 수 (far_px: 넓힌 라벨 밖)
-    map_hit     608x224에서의 위치 일치 (미세 결함 사진만, 나머지는 nan)
-    touch       미세 결함 사진 x 라벨 배터리: 그 배터리의 미세 결함 라벨 가운데 이 사진의 예측과 겹치는 개수 (자기 배터리 포함)
-                우연히 겹칠 확률은 여기서 정하지 않는다. 분석할 때 고르는 쪽과 평가하는 쪽에서 각자의 배터리 라벨만으로 계산한다
-    touch_batteries, touch_labels   touch의 열에 해당하는 배터리 번호와 라벨 수
-emabn은 Dice 선택에 쓸 label_roi_emabn/e01.npz도 함께 저장한다
+출력: reports/<이름>/photo/<종류>_eNN.npz
+    score               최대 덩어리 면적 (px)
+    located, near       라벨 / 10px 넓힌 라벨과 겹치는 덩어리의 최대 면적
+    cover               79px 이상 덩어리가 덮은 라벨 픽셀 수
+    tp, fp, fn, far_px  원본 해상도 픽셀 수 (far_px: 넓힌 라벨 밖)
+    map_hit             608x224 위치 일치 (미세 결함만)
+    touch               사진 x 라벨 배터리, 예측과 겹치는 라벨 수
+    touch_batteries, touch_labels   touch 열의 배터리 번호, 라벨 수
 
-사용 예:
     python src/diag_infer.py --runs diag_a_s101 diag_a_s102
-    python src/diag_infer.py --runs diag_a_s101 --ema-bn-all     # BN 차이가 기준을 넘었을 때: EMA의 모든 epoch을 BN 재계산으로 평가
+    python src/diag_infer.py --runs diag_a_s101 --ema-bn-all
 """
 
 import argparse
@@ -51,7 +48,7 @@ PIXEL = ['score', 'located', 'near', 'cover', 'tp', 'fp', 'fn', 'far_px']
 
 
 def photo_table(extra_dir, extra_only=False):
-    """평가 사진 목록. Validation 배터리만 허용한다."""
+    """평가 사진 목록 (Validation 배터리만)"""
     v = pd.read_csv(T.SPLIT_DIR / 'validation_v2.csv', keep_default_na=False)
     assert set(v['split']) == {'Validation'}
     v = v.assign(folder='main')
@@ -86,7 +83,7 @@ def big_mask(pred, thr):
 class Evaluator:
 
     def __init__(self, table, dirs, size, padding, device):
-        """dirs: {folder: (사진 폴더, 라벨 폴더)}. 사진을 한 번만 읽어 메모리에 둔다."""
+        """dirs: {folder: (사진 폴더, 라벨 폴더)}"""
         self.table, self.device = table, device
         began = time.time()
         load = lambda r: load_photo(r.image_name, *dirs[r.folder], size, padding)
@@ -99,7 +96,7 @@ class Evaluator:
         self.donor = torch.from_numpy(np.stack([self.photos[i]['small'].ravel() for i in self.small])).float().to(device)
         b = table['battery_id'].to_numpy()[self.small]
         self.donor_ids = np.unique(b)
-        self.donor_onehot = torch.from_numpy((b[:, None] == self.donor_ids[None])).float().to(device)     # 라벨 x 배터리
+        self.donor_onehot = torch.from_numpy((b[:, None] == self.donor_ids[None])).float().to(device)    # 라벨 x 배터리
         print(f'사진 {len(table)}장 읽음 ({time.time() - began:.0f}s), 미세 결함 {len(self.small)}장', flush=True)
 
     @torch.inference_mode()

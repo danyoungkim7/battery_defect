@@ -1,19 +1,10 @@
-"""Best와 Last 체크포인트의 예측을 저장한다 (Validation 전용, 추론만).
+"""Best/Last 체크포인트 예측 저장 (Validation, 추론만). 기준: docs/checkpoint_compare_prereg.md
+ROI와 점수 계산은 robustness_infer.py의 회차 0과 동일
 
-기준: docs/checkpoint_compare_prereg.md
-상자(자동 ROI)와 점수 계산은 robustness_infer.py의 회차 0과 같다.
-끊겨도 다시 실행하면 끝난 모델은 건너뛴다.
-
-출력 (reports/checkpoint_compare/):
-    models.csv                 모델별 체크포인트와 epoch
-    images.csv                 사진별 상자, 라벨 픽셀 수
-    labels.npz                 라벨 마스크 (608x224, 비트 압축)
-    <모델>__<best|last>.csv     사진별 점수와 라벨 겹침 (원본 해상도)
-    <모델>__<best|last>_cc.csv  결함 덩어리별 면적과 라벨 겹침 (원본 해상도)
-    <모델>__<best|last>.npz     확률맵 (608x224, uint8)
-
-사용 예:
-    python src/checkpoint_compare_infer.py
+출력: reports/checkpoint_compare/
+    models.csv, images.csv, labels.npz
+    <모델>__<best|last>.csv, _cc.csv    사진별 / 덩어리별 (원본 해상도)
+    <모델>__<best|last>.npz             확률맵 (608x224, uint8)
 """
 
 import argparse
@@ -39,7 +30,7 @@ KERNEL = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * DILATE + 1, 2 * DILAT
 
 
 def load_checkpoint(folder, kind, device):
-    """(모델, epoch). best_model.pth에는 epoch이 없어 history.csv에서 찾는다."""
+    """(모델, epoch). best_model.pth에는 epoch 정보가 없어 history.csv 참조"""
     cfg = yaml.safe_load((folder / 'config.yaml').read_text(encoding='utf-8'))
     state = torch.load(folder / f'{kind}_model.pth', map_location=device, weights_only=False)
     if kind == 'last':
@@ -146,7 +137,7 @@ def main():
     for key in todo:
         pd.DataFrame(rows[key]).to_csv(out / f'{key}.csv', index=False)
         pd.DataFrame(comps[key], columns=['image_name', 'area', 'on_label', 'on_near', 'cx', 'cy']).to_csv(out / f'{key}_cc.csv', index=False)
-        np.savez_compressed(out / f'{key}.npz', names=np.array(names), prob=np.concatenate(maps[key]))    # 이 파일이 있으면 끝난 모델
+        np.savez_compressed(out / f'{key}.npz', names=np.array(names), prob=np.concatenate(maps[key]))    # 완료 표시로도 사용
     print('저장:', out)
 
 

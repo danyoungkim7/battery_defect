@@ -1,13 +1,11 @@
-"""진단 실험(A·B단계)의 검정력 모의실험. 기준과 해석: docs/checkpoint_diag_prereg.md
+"""진단 실험(A·B단계) 검정력 모의실험
 
-검출 여부를 로짓 모형으로 만든다. 괄호는 표준편차.
-    기본 난이도 + 배터리(sb) + 사진(sp) + 학습 seed(ss) + epoch(sq, 자기상관 rho) + 배터리x학습·epoch(sbq)
-sb, sp, 체크포인트 사이의 편차, sbq는 이미 있는 체크포인트 12개 x 미세 결함 39장(위치 일치 검출)의 통계에 맞춘다.
-seed와 epoch의 비율, rho, Dice와의 상관은 자료가 부족해 여러 값으로 계산한다.
+검출 여부의 로짓 = 난이도 + 배터리(sb) + 사진(sp) + seed(ss) + epoch(sq, AR1 rho) + 배터리x학습·epoch(sbq)
+모수는 기존 체크포인트의 미세 결함 39장 위치 일치 결과에 맞춤
+seed 비율, rho, Dice 상관은 자료가 부족해 시나리오별로 계산
 
-사용 예:
-    python src/diag_power.py --fit      # 모수 맞추기
-    python src/diag_power.py            # 시나리오별 결과 → reports/checkpoint_diag/power.csv
+    python src/diag_power.py --fit      # 모수 추정
+    python src/diag_power.py            # → reports/checkpoint_diag/power.csv
 """
 
 import argparse
@@ -39,7 +37,7 @@ def moments(x, bat):
 
 
 def fit():
-    """모의 자료의 통계 5개가 실제와 같아지는 모수를 찾는다 (무작위 탐색 뒤 좁히기)."""
+    """moments()가 실제 값과 맞는 모수를 무작위 탐색으로 추정"""
     d = pd.read_csv(ROOT / 'reports/checkpoint_compare/small_defect_photos.csv', index_col=0)
     x = d[[c for c in d if c.endswith('_located') and c != 'aug42_last_located']].to_numpy(float).T
     bat = pd.factorize(d['battery'])[0]
@@ -68,7 +66,7 @@ def fit():
 
 
 def ar1(rng, shape, rho, sd):
-    """축 1이 epoch인 자기상관 잡음"""
+    """AR(1) 잡음 (축 1 = epoch)"""
     x = rng.normal(0, 1, shape)
     for t in range(1, shape[1]):
         x[:, t] = rho * x[:, t - 1] + np.sqrt(1 - rho ** 2) * x[:, t]
@@ -76,7 +74,7 @@ def ar1(rng, shape, rho, sd):
 
 
 def simulate(rng, p, counts, runs, rho, seed_share, dice_corr, scale=1.0, epochs=20, splits=40, design='A'):
-    """실험 한 번 → 학습별 이득(새 지표로 고른 epoch - Dice로 고른 epoch), 반분 신뢰도"""
+    """(학습별 선택 이득, 반분 신뢰도)"""
     counts = np.array(counts)
     nb, bat = len(counts), np.repeat(np.arange(len(counts)), counts)
     sq, ss = p['sc'] * np.sqrt(1 - seed_share) * scale, p['sc'] * np.sqrt(seed_share)
@@ -87,9 +85,9 @@ def simulate(rng, p, counts, runs, rho, seed_share, dice_corr, scale=1.0, epochs
     prob = sigmoid(z)
     hit = rng.random(prob.shape) < prob
     start = np.r_[0, np.cumsum(counts)[:-1]]
-    m = np.add.reduceat(hit, start, axis=2, dtype=float) / counts           # 배터리별 평균 (runs, epochs, nb)
+    m = np.add.reduceat(hit, start, axis=2, dtype=float) / counts     # (runs, epochs, nb)
     dice = dice_corr * q + np.sqrt(1 - dice_corr ** 2) * rng.normal(size=q.shape)
-    barred = rng.random(q.shape) < 0.1 * (1 + (q > 0))                       # 과검 제한에 걸리는 epoch (민감한 epoch일수록 자주)
+    barred = rng.random(q.shape) < 0.1 * (1 + (q > 0))    # 과검 제한에 걸리는 epoch
     gains, rel = np.zeros((runs, splits)), np.full((runs, splits), np.nan)
     for s in range(splits):
         pick = rng.permutation(nb) < nb // 2 if design == 'A' else np.arange(nb) % 2 == 1

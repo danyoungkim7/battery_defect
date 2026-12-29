@@ -1,9 +1,5 @@
-"""A단계 학습 전 점검 (학원 GPU). 기준: docs/checkpoint_diag_prereg.md의 "EMA와 저장 방식 검증"
-
-먼저 시험 학습을 2 epoch 실행해 둔다 (연구에 쓰지 않는 seed 999, 1 epoch 뒤 멈췄다가 이어서):
-    python src/diag_train.py --config configs/exp08_smp_r34_v2_aug_608.yaml --seed 999 --name diag_trial_s999 --epochs 2 --stop-after 1 --check-ema
-    python src/diag_train.py --config configs/exp08_smp_r34_v2_aug_608.yaml --seed 999 --name diag_trial_s999 --epochs 2 --check-ema
-    python src/diag_selfcheck.py
+"""본 학습 전 점검: 이어하기, EMA 저장, 기존 점수 재현
+시험 학습(seed 999, 2 epoch) 뒤에 실행. 순서는 notebooks/19_checkpoint_diag_a.ipynb 참고
 """
 
 import argparse

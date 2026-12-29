@@ -23,7 +23,7 @@ def test_ema_is_running_mean_then_fixed_decay():
             m[0].weight.add_(torch.randn_like(m[0].weight))
         ema.update(m)
         seen.append(m[0].weight.double().clone())
-    ref = torch.stack(seen[:10]).mean(0)            # 1/(1-0.9) = 10 step까지는 단순 평균
+    ref = torch.stack(seen[:10]).mean(0)    # 처음 10 step은 단순 평균
     for w in seen[10:]:
         ref = 0.9 * ref + 0.1 * w
     assert torch.allclose(ema.shadow['0.weight'].double(), ref, atol=1e-6)
@@ -85,7 +85,7 @@ def test_stage_b_split_is_disjoint_and_covers_validation():
     assert len(hold) == 74
 
 
-# ---------------------------------------------------------------- 분석: 배터리 분리와 판정 규칙
+# diag_analysis
 from decision_policy import DecisionPolicy  # noqa: E402
 from diag_analysis import FP_LIMIT, choose, excess, judge  # noqa: E402
 
@@ -95,15 +95,15 @@ def test_excess_uses_only_batteries_in_mask():
     hit, touch, mask = rng.random((5, 8)), rng.random((5, 8, 8)), np.arange(8) < 4
     want = [np.mean([hit[e, i] - np.mean([touch[e, i, j] for j in range(4) if j != i]) for i in range(4)]) for e in range(5)]
     assert np.allclose(excess(hit, touch, mask), want)
-    hit2, touch2 = hit.copy(), touch.copy()         # 평가하는 쪽 배터리의 예측과 라벨을 모두 바꿔도 고르는 쪽 값은 그대로다
+    hit2, touch2 = hit.copy(), touch.copy()    # mask 밖만 변경
     hit2[:, 4:], touch2[:, 4:], touch2[:, :, 4:] = 9, 9, 9
     assert np.array_equal(excess(hit, touch, mask), excess(hit2, touch2, mask))
 
 
 def test_choose_never_relaxes_fp_limit():
     score = np.array([.1, .9, .5])
-    assert choose(score, np.array([0, .5, FP_LIMIT]), by_dice=0) == (2, False)      # 제한을 넘은 epoch은 점수가 높아도 빠진다
-    assert choose(score, np.array([.02, .03, .04]), by_dice=1) == (1, True)         # 모두 넘으면 Dice로 고른 epoch
+    assert choose(score, np.array([0, .5, FP_LIMIT]), by_dice=0) == (2, False)
+    assert choose(score, np.array([.02, .03, .04]), by_dice=1) == (1, True)
 
 
 def test_judge_matches_service_policy():
