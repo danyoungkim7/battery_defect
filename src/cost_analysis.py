@@ -1,21 +1,13 @@
-"""미검·과검 비용을 고려한 판정 기준(임계값) 찾기.
+"""미검·과검 비용으로 판정 기준값을 고른다.
 
-판정 단위: 배터리. 배터리의 사진 중 하나라도 점수 >= 기준이면 그 배터리는 NG.
-  배터리 점수 = 그 배터리 사진 점수의 최댓값 → 기준값을 배터리 점수로 훑는다.
+배터리 점수 = 사진 점수의 최댓값. 기준 이상이면 NG.
+기대 손실 = 불량률 × 미검률 × 미검 비용 + (1 − 불량률) × 과검률 × 과검 비용
+  - 불량 배터리: 불량 사진이 하나라도 있음 / 정상 배터리: 모든 사진이 정상
 
-배터리 1개당 기대 손실
-  = 불량률 × 미검률 × 미검 비용 + (1 − 불량률) × 과검률 × 과검 비용
-  - 미검률: 불량 배터리(불량 사진이 하나라도 있는 배터리) 중 OK로 판정된 비율
-  - 과검률: 정상 배터리(모든 사진이 정상인 배터리) 중 NG로 판정된 비율
+비용과 불량률은 가정값이라 민감도를 같이 낸다.
+Validation의 불량 비율(약 58%)은 실제 공정과 달라 쓰지 않는다.
+불량 66개, 정상 48개라 미검률은 1.5%, 과검률은 2.1% 단위로만 잴 수 있다.
 
-주의 (가정임을 반드시 밝힌다)
-- 비용은 실제 자료가 없어 가정한 값이다. 기본: 과검 5,000원, 미검 500,000원 (100배).
-- 불량률도 가정한 값이다. Validation의 불량 배터리 비율(약 58%)은 실제 공장과 전혀 다르므로 쓰지 않는다.
-- 그래서 비용 비율 × 불량률 두 축으로 민감도를 함께 보고한다.
-- Validation의 불량 배터리는 66개, 정상 배터리는 48개뿐이라 미검률은 1/66(1.5%), 과검률은 1/48(2.1%) 단위로만
-  측정된다. 기준값 선택은 이 해상도의 한계를 가진다.
-
-사용 예:
     python src/cost_analysis.py --exp exp07_smp_r34_v2_aug exp06_unet_v2 --score largest_cc_050
 """
 
@@ -82,7 +74,7 @@ def expected_cost(rates, p, c_fn, c_fp):
 
 def best_threshold(rates, p, c_fn, c_fp):
     cost = expected_cost(rates, p, c_fn, c_fp)
-    # 손실이 같으면 미검이 적은 쪽(더 낮은 기준)을 고른다
+    # 동점이면 낮은 기준 (미검이 적은 쪽)
     i = cost.round(6).idxmin()
     best = rates.loc[i].to_dict()
     best['expected_cost'] = float(cost[i])
@@ -103,8 +95,7 @@ def bootstrap_cost(b, t, p, c_fn, c_fp, n_boot=2000, seed=42):
 
 
 def robust_threshold(b, p, c_fn, c_fp, n_boot=1000, seed=42):
-    """배터리를 다시 뽑아(bootstrap) 평균 기대 손실이 가장 낮은 기준값.
-    Validation 한 번의 우연(배터리 1~2개)에 덜 흔들리게 하려는 것. 최종 모델 선택 규칙에 쓴다."""
+    """bootstrap 평균 기대 손실이 가장 낮은 기준값. 최종 모델 선택에 사용."""
     rng = np.random.default_rng(seed)
     defect = b.loc[b['has_defect'], 'score'].to_numpy()
     normal = b.loc[b['all_normal'], 'score'].to_numpy()
@@ -223,7 +214,7 @@ def main():
         grid.to_csv(OUT_DIR / f'sensitivity_{exp}_{args.score}.csv', index=False)
         plot_sensitivity(grid, label, OUT_DIR / f'sensitivity_{exp}_{args.score}.png')
 
-    # 참고: 검사를 안 하고 전부 OK / 전부 NG로 보낼 때의 손실
+    # 검사 없이 전부 OK / 전부 NG일 때의 손실
     summary.append({'exp': '검사 없음: 전부 OK', 'cost_per_battery': p * c_fn, 'cost_per_10k': p * c_fn * 10_000})
     summary.append({'exp': '검사 없음: 전부 NG', 'cost_per_battery': (1 - p) * c_fp, 'cost_per_10k': (1 - p) * c_fp * 10_000})
 

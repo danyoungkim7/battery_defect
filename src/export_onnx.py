@@ -1,22 +1,12 @@
-"""PyTorch 모델 → ONNX 변환, 변환 전후 정확도·속도 비교.
+"""PyTorch → ONNX 변환, 변환 전후 판정과 속도 비교.
 
-왜: 양산 라인의 검사 PC는 GPU가 없거나 PyTorch를 설치하기 어려운 경우가 많다.
-    ONNX Runtime은 가볍고 C++/C# 등에서도 쓸 수 있어 배포에 자주 쓰인다.
-    변환 후에도 "같은 판정"이 나오는지와 "얼마나 빨라지는지"를 숫자로 확인한다.
+- 판정: 같은 ROI 입력에서 확률맵 차이, 점수 차이, 사진·배터리 판정이 바뀐 수
+- 속도: 모델 추론만, 사진 1장, 예열 후 중앙값과 p95
 
-사용 예:
-    python src/export_onnx.py                                   # 최종 모델(EXP 08), Validation 전체로 비교
-    python src/export_onnx.py --model roi_unet_224_bce_dice --limit 40   # 동작 확인용
+    python src/export_onnx.py
+    python src/export_onnx.py --model roi_unet_224_bce_dice --limit 40   # 동작 확인
 
-결과:
-    checkpoints/<모델>/model.onnx
-    reports/<모델>/onnx/comparison.json, comparison.md, per_image.csv
-
-비교 방법
-  - 정확도: 같은 ROI 입력에 대해 두 모델의 확률맵 차이(최대·평균), 판정 점수(최대 결함 덩어리) 차이,
-            사진 OK/NG 판정과 배터리 OK/NG 판정이 몇 개나 달라지는지.
-  - 속도: 모델 추론만 (전처리·후처리 제외), 사진 1장(batch 1), 예열 후 반복 측정의 중앙값·p95.
-          PyTorch CPU / ONNX Runtime CPU, GPU가 있으면 PyTorch CUDA / ONNX Runtime CUDA도.
+출력: checkpoints/<모델>/model.onnx, reports/<모델>/onnx/
 """
 
 import argparse
@@ -89,7 +79,7 @@ def main():
     out_dir = PROJECT_ROOT / 'reports' / name / ('onnx_limit' if args.limit else 'onnx')
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1) 변환 (CPU에서)
+    # 변환
     model_cpu = load_trained_model(ckpt_dir, torch.device('cpu')).eval()
     onnx_path = ckpt_dir / 'model.onnx'
     export(model_cpu, onnx_path, size_hw)
@@ -99,7 +89,7 @@ def main():
 
     sess_cpu = ort.InferenceSession(str(onnx_path), providers=['CPUExecutionProvider'])
 
-    # 2) 정확도: 같은 ROI 입력에 대해 확률맵·점수·판정 비교 (CPU끼리)
+    # 판정 비교 (CPU)
     df = pd.read_csv(PROJECT_ROOT / 'data/processed/splits' / f'{args.split}{args.version}.csv', keep_default_na=False)
     if args.limit:
         df = df.groupby('is_normal', group_keys=False).head(args.limit // 2).reset_index(drop=True)
@@ -110,7 +100,7 @@ def main():
         for i in range(len(ds)):
             x, _ = ds[i]
             x = x.unsqueeze(0)
-            # 서버·평가와 같이 원본 ROI 크기로 되돌린 뒤 점수를 낸다 (기준 79px이 원본 해상도 기준이므로)
+            # 79px은 원본 해상도 기준이라 ROI 크기로 되돌린 뒤 계산
             label = json.loads((PROJECT_ROOT / 'data/processed/labels' / (Path(df.image_name[i]).stem + '.json')).read_text(encoding='utf-8'))
             x1, y1, x2, y2 = get_battery_bbox(label, padding=padding)
             up = lambda logit: F.interpolate(torch.sigmoid(torch.as_tensor(logit)), size=(y2 - y1, x2 - x1),
@@ -140,7 +130,7 @@ def main():
         'batteries': len(bat),
     }
 
-    # 3) 속도: 모델 추론만, batch 1
+    # 속도 (모델 추론만, batch 1)
     h, w = size_hw
     x = np.random.default_rng(0).random((1, 3, h, w), dtype=np.float32)
     xt = torch.from_numpy(x)
@@ -163,7 +153,7 @@ def main():
         try:
             sess_gpu = ort.InferenceSession(str(onnx_path), providers=['CUDAExecutionProvider'])
             speed['onnxruntime_cuda'] = bench(lambda a: sess_gpu.run(None, {'image': a}), x, n_runs=args.runs)
-        except Exception as e:  # CUDA 라이브러리 버전이 안 맞으면 건너뛴다
+        except Exception as e:  # CUDA 버전이 안 맞는 경우
             speed['onnxruntime_cuda'] = f'실패: {e.__class__.__name__}'
 
     env = {'torch': torch.__version__, 'onnxruntime': ort.__version__, 'cpu_threads': torch.get_num_threads(),

@@ -1,12 +1,9 @@
-"""불량 배터리를 같은 간격 6장으로 찍었을 때 결함이 몇 장에 보이는지 (라벨만 사용, 모델 없음).
+"""불량 배터리를 같은 간격 6장으로 찍으면 결함이 몇 장에 보이는지 센다. 라벨만 사용.
 
-배경: Validation 불량 배터리는 결함 유형별로 사진을 골라 만들어 모두 결함 사진이 2장 이상이다.
-정상 배터리는 같은 간격 6장이라, "2장 이상 NG" 규칙(R2)의 실제 미검 위험을 지금 데이터로는 잴 수 없다.
-공식 Validation 라벨(VL, 배터리당 약 30각도)로 같은 간격 6장 묶음을 만들어 결함이 보이는 장수를 센다.
+Validation 불량 배터리는 결함 유형별로 사진을 골라서 결함 사진이 모두 2장 이상이다.
+그래서 "2장 이상 NG" 규칙의 미검 위험은 공식 Validation 라벨(배터리당 약 30각도)로 따로 확인한다.
+사전 기준은 docs/recheck_policy_prereg.md "추가 2". Test 배터리는 제외.
 
-사전 기준: docs/recheck_policy_prereg.md "추가 2". Test 배터리는 집계하지 않는다.
-
-사용 예:
     python src/view_sampling_audit.py --vl-zip "data/raw/.../VL_Exterior_Img_Datasets_label.zip"
 """
 
@@ -80,7 +77,7 @@ def main():
 
     covered = sets['battery_id'].nunique()
     bucket = sets['defect_views'].clip(upper=3).map({0: '0', 1: '1', 2: '2', 3: '3+'})
-    # 배터리마다 묶음 수가 같지 않을 수 있어 배터리 평균으로 낸다
+    # 배터리마다 묶음 수가 달라 배터리 평균 사용
     dist = (pd.crosstab(sets['battery_id'], bucket, normalize='index').mean() * 100).round(1)
     per_batt_any1 = sets.groupby('battery_id')['defect_views'].apply(lambda s: (s == 1).any())
     per_batt_any0 = sets.groupby('battery_id')['defect_views'].apply(lambda s: (s == 0).any())

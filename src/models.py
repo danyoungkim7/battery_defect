@@ -1,13 +1,11 @@
-"""모델 생성 함수. config의 model 항목으로 모델을 만든다.
+"""config의 model 항목으로 모델을 만든다.
 
-model:
-  name: unet_scratch        # 기존 EXP 01~04의 U-Net (사전학습 없음)
-  name: smp_unet            # segmentation_models_pytorch U-Net (사전학습 인코더)
+  name: unet_scratch        # EXP 01~04, 06
+  name: smp_unet            # 사전학습 인코더 U-Net
   encoder: resnet34
   encoder_weights: imagenet
 
-모든 모델은 입력을 [0, 1] 범위 RGB로 받는다. 사전학습 인코더가 필요로 하는
-ImageNet 정규화는 모델 안(NormalizedModel)에서 처리하므로, 추론 코드는 바꿀 필요가 없다.
+입력은 [0, 1] RGB. ImageNet 정규화는 NormalizedModel 안에서 한다.
 """
 
 from pathlib import Path
@@ -35,7 +33,7 @@ class NormalizedModel(nn.Module):
 
 
 def build_model(model_cfg, pretrained=True):
-    """pretrained=False면 사전학습 가중치를 내려받지 않는다 (저장된 가중치를 불러올 때)."""
+    """저장된 가중치를 불러올 때는 pretrained=False."""
 
     name = model_cfg.get('name', 'unet_scratch')
 
@@ -56,8 +54,7 @@ def build_model(model_cfg, pretrained=True):
 
 
 def load_trained_model(checkpoint_dir, device):
-    """checkpoints/<실험명>/ 에서 config.yaml과 best_model.pth로 모델을 복원한다.
-    config.yaml이 없으면 기존 실험(EXP 01~04)으로 보고 unet_scratch를 쓴다."""
+    """config.yaml이 없는 폴더는 EXP 01~04로 보고 unet_scratch를 쓴다."""
 
     checkpoint_dir = Path(checkpoint_dir)
     cfg_path = checkpoint_dir / 'config.yaml'

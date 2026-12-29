@@ -37,19 +37,14 @@ def train_one_epoch(model, loader, criterion, optimizer, device):
         images = images.to(device)
         masks = masks.to(device)
 
-        # 1. 이전 기울기 초기화
         optimizer.zero_grad()
 
-        # 2. 순전파
         logits = model(images)
 
-        # 3. 손실 계산
         loss = criterion(logits, masks)
 
-        # 4. 역전파
         loss.backward()
 
-        # 5. 가중치 업데이트
         optimizer.step()
 
         total_loss += loss.item() * images.size(0)

@@ -1,15 +1,13 @@
-"""재검 구간(OK / 재검 / NG 3단 판정) 정책과 배터리 집계 규칙 비교 — Validation 전용.
+"""재검 구간(OK / 재검 / NG)과 배터리 집계 규칙 비교. Validation만 사용.
 
-사전 기준: docs/recheck_policy_prereg.md (결과 계산 전에 고정)
-- 모델·점수는 configs/final_decision.yaml 그대로 (EXP 08, largest_cc_050). 재학습 없음.
-- 배터리 점수 s = 사진 점수 최댓값.  s < 79/k → OK, s >= 79*k → NG, 그 사이 → 작업자 재검
-- k 후보는 {1, 1.25, 1.5, 2, 2.5, 3, 4}만 본다. 선택: 배터리 bootstrap 평균 기대 손실 최소, 동점이면 재검률 낮은 쪽
-- 비교 기준: 같은 재검량을 기존 이진 규칙 위에 무작위로 배정 (기대 오류 = 오류 × (1 − 재검 비율))
-- Test 데이터는 읽지 않는다.
+사전 기준: docs/recheck_policy_prereg.md
+- 모델과 점수는 configs/final_decision.yaml (EXP 08, largest_cc_050)
+- 배터리 점수 s = 사진 점수 최댓값. s < 79/k → OK, s >= 79*k → NG, 그 사이는 재검
+- k는 bootstrap 평균 기대 손실이 가장 낮은 값, 동점이면 재검률이 낮은 쪽
+- 비교: 같은 재검량을 이진 규칙에 무작위 배정. 기대 오류 = 오류 × (1 − 재검 비율)
 
-사용 예:
-    python src/recheck_policy.py                # 자동 ROI(배포 조건)
-    python src/recheck_policy.py --label-roi    # 라벨 ROI (보조)
+    python src/recheck_policy.py                # 자동 ROI
+    python src/recheck_policy.py --label-roi    # 라벨 ROI
 """
 
 import argparse
@@ -49,7 +47,7 @@ def battery_frame(df, score):
     })
 
 
-# ---------------------------------------------------------------- 3단 판정
+# 3단 판정
 def three_way(scores, defect, t, k):
     lo, hi = t / k, t * k
     review = (scores >= lo) & (scores < hi) if k > 1 else np.zeros_like(scores, bool)
@@ -80,7 +78,7 @@ def strat_boot_idx(defect, rng):
     return np.concatenate([rng.choice(d, len(d)), rng.choice(n, len(n))])
 
 
-# ---------------------------------------------------------------- 집계 규칙
+# 집계 규칙
 def agg_rule(b, rule, t):
     if rule == 'R1_any1':
         return b['score'].values >= t
@@ -132,7 +130,7 @@ def main():
     rng = np.random.default_rng(SEED)
     boot = [strat_boot_idx(defect, rng) for _ in range(N_BOOT)]
 
-    # ---- 1) k별 3단 판정
+    # k별 3단 판정
     binary = three_way(s, defect, t0, 1.0)
     bin_err = binary['auto_miss'] + binary['auto_over']
     rows = []
@@ -178,7 +176,7 @@ def main():
                      else np.where(s >= t0, 'NG', 'OK'))
     b_out.sort_values('score').to_csv(out / 'battery_decisions_k_star.csv')
 
-    # ---- 2) 집계 규칙 R1 vs R2 (전체 Validation에서 T 선택)
+    # 집계 규칙 R1 vs R2
     agg_rows = []
     for rule in ['R1_any1', 'R2_two_or_more']:
         t_sel, m = choose_t(b, rule, cost, boot)
@@ -189,7 +187,7 @@ def main():
                              'loss': round(binary_loss(ng, defect, cost), 1),
                              'boot_mean_loss': round(float(np.mean([binary_loss(agg_rule(b.iloc[i], rule, t), defect[i], cost) for i in boot])), 1)})
 
-    # ---- 3) 배터리 단위 5-fold 교차검증 (선택 과정까지 포함한 일반화 추정)
+    # 배터리 단위 5-fold 교차검증 (T, k 선택 포함)
     fold = stratified_folds(defect, 5, np.random.default_rng(SEED))
     cv = {'R1_any1': [], 'R2_two_or_more': [], 'recheck': []}
     cv_detail = []

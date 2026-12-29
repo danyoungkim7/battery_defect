@@ -1,12 +1,9 @@
-"""ROI 흔들기 재추론 (Validation 전용). 사전 기준: docs/recheck_policy_prereg.md "추가 3".
+"""자동 ROI 상자의 중심과 크기를 ±3% 안에서 바꿔 사진마다 10회 추론 (j=0은 원래 상자).
 
-자동 ROI 상자의 중심·크기를 ±3% 안에서 무작위로 바꿔 사진마다 10회 추론한다 (j=0은 원래 상자).
-중간에 끊겨도 다시 실행하면 이어서 한다.
+Validation만 사용. 사전 기준은 docs/recheck_policy_prereg.md "추가 3". 중간에 끊기면 이어서 한다.
 
-사용 예:
     python src/roi_jitter_infer.py --img-dir data/raw/selected/images \
         --out reports/recheck_policy/roi_jitter/roi_jitter_scores.csv
-    python src/roi_jitter_analysis.py --scores reports/recheck_policy/roi_jitter/roi_jitter_scores.csv
 """
 import sys, argparse
 from pathlib import Path

@@ -1,5 +1,4 @@
-"""API 테스트: 모델(torch·가중치) 없이 가짜 Inspector로 serve.py의 응답·기록·통계를 확인한다.
-사진별 점수는 파일 이름으로 정한다 (예: 'a_300.png' → 300px)."""
+"""API 테스트. 모델 없이 가짜 Inspector를 쓰고, 점수는 파일 이름으로 정한다 ('a_300.png' → 300px)."""
 
 import sys
 import types

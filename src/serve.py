@@ -1,22 +1,12 @@
-"""배터리 외관 검사 추론 서버 (FastAPI).
+"""배터리 외관 검사 서버 (FastAPI).
 
-실행:
     uvicorn serve:app --app-dir src --port 8000
-    → 브라우저에서 http://localhost:8000  (사진 업로드 화면)
-    → http://localhost:8000/docs           (API 문서, 자동 생성)
 
-다른 모델로 실행 (예: 집 PC에 EXP 08 가중치가 없을 때 동작 확인):
-    PowerShell:  $env:BATTERY_MODEL = 'roi_unet_224_bce_dice'; uvicorn serve:app --app-dir src
+환경변수
+    BATTERY_MODEL     다른 체크포인트로 실행 (예: roi_unet_224_bce_dice)
+    BATTERY_POLICY    three_way(기본) 또는 binary(1장이라도 79px 이상이면 NG)
 
-배터리 판정 정책 (configs/recheck_policy.yaml):
-    기본 three_way: 두 번째로 높은 사진 점수 s2로 OK(< 39.5px) / REVIEW(39.5~158px, 작업자 재검) / NG(>= 158px)
-    기존 규칙으로 되돌리기:  $env:BATTERY_POLICY = 'binary'  (사진 중 하나라도 79px 이상이면 NG)
-    three_way일 때도 응답의 binary_decision에 기존 규칙 판정을 같이 돌려준다 (두 규칙 비교용)
-
-API
-    GET  /health    서버·모델 상태
-    POST /inspect   같은 배터리의 사진 1장 이상 → 배터리 OK/REVIEW/NG, 판정 이유, 사진별 점수·결함 위치·처리 시간
-    GET  /stats     지금까지 검사 기록 요약 (OK/REVIEW/NG 수와 비율, 처리 시간) — 간단한 모니터링
+three_way일 때도 기존 규칙 판정을 binary_decision으로 같이 돌려준다.
 """
 
 import base64
@@ -64,7 +54,7 @@ def write_log(row):
         if LOG_PATH.exists():
             with LOG_PATH.open(encoding='utf-8') as f:
                 header = f.readline().strip().split(',')
-            if header != LOG_FIELDS:  # 이전 버전(OK/NG만 있던) 기록은 이름을 바꿔 보관
+            if header != LOG_FIELDS:  # 열이 다른 이전 기록은 이름을 바꿔 보관
                 LOG_PATH.rename(LOG_PATH.with_name(f'inspections_before_{datetime.now():%Y%m%d_%H%M%S}.csv'))
         new = not LOG_PATH.exists()
         with LOG_PATH.open('a', newline='', encoding='utf-8') as f:
@@ -129,7 +119,7 @@ def stats(recent: int = 20):
     return {'batteries': len(rows), 'ok': count['OK'], 'review': count['REVIEW'], 'ng': count['NG'],
             'ng_rate': round(count['NG'] / len(rows), 4),
             'review_rate': round(count['REVIEW'] / len(rows), 4),
-            # 3단 판정과 기존 규칙이 다르게 나온 배터리 비율 (운영 중 두 규칙 비교)
+            # 3단 판정과 기존 규칙이 다른 비율
             'differs_from_binary_rate': round(sum(r.get('binary_decision') not in (None, '', r['battery_decision'])
                                                   for r in rows) / len(rows), 4),
             'ms_per_image_mean': round(float(np.mean(ms)), 1) if ms else None,

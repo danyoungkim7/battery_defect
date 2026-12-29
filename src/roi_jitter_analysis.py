@@ -1,13 +1,11 @@
-"""ROI 흔들기 재추론 결과 분석 — Validation 전용 (사전 기준: recheck_policy_prereg.md "추가 3").
+"""ROI 흔들기 추론 결과 분석. Validation만 사용. 사전 기준은 recheck_policy_prereg.md "추가 3".
 
-입력: roi_jitter_scores.csv (사진 × 흔들기 번호 j=0~10, j=0은 원래 자동 ROI 상자)
-- 회차 j마다 배터리 판정을 다시 낸다 (사진마다 독립적으로 흔들림)
-- 후보: R1(사진 최댓값) T=79 + k ∈ K_GRID, R2(두 번째 점수) T ∈ {40, 58, 79} + k ∈ K_GRID
-- 선택: 배터리 층화 bootstrap 200회 × 회차 11개 평균 기대 손실(재검 1,000원) 최소.
+- 입력: 사진 × 흔들기 번호 j (0은 원래 자동 ROI)
+- 후보: R1(최댓값) T=79, R2(두 번째 점수) T ∈ {40, 58, 79}, 각각 k ∈ K_GRID
+- 선택: 배터리 bootstrap 200회 × 11회차 평균 기대 손실(재검 1,000원) 최소.
   1원 미만 차이는 재검률 낮은 쪽, 그다음 R1
-- 신뢰구간은 배터리 bootstrap으로만 낸다 (회차는 서로 독립이 아님)
+- 회차끼리 독립이 아니라서 신뢰구간은 배터리 bootstrap으로만 낸다
 
-사용 예:
     python src/roi_jitter_analysis.py --scores reports/recheck_policy/roi_jitter/roi_jitter_scores.csv
 """
 
@@ -62,7 +60,7 @@ def main():
     assert n_img == len(meta), f'사진 수 불일치: {n_img} vs {len(meta)}'
     rounds = sorted(img['jitter'].unique())
 
-    # 원래 상자(j=0)가 저장된 점수를 재현하는지 확인 (CPU·GPU 연산 차이로 1~수 px 차이는 생길 수 있다)
+    # j=0이 저장된 점수를 재현하는지 확인
     chk = img[img['jitter'] == 0].merge(meta[['image_name', SCORE]], on='image_name', suffixes=('', '_ref'))
     reproduce = {'n_differs': int((chk[SCORE] != chk[f'{SCORE}_ref']).sum()),
                  'max_abs_diff_px': int((chk[SCORE] - chk[f'{SCORE}_ref']).abs().max()),

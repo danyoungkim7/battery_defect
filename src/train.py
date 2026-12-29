@@ -1,15 +1,11 @@
-"""config 파일 하나로 학습을 재현하는 스크립트.
+"""config 파일로 학습한다.
 
-사용 예:
     python src/train.py --config configs/exp05_smp_r34_v1.yaml
-    python src/train.py --config configs/exp05_smp_r34_v1.yaml --limit 16 --epochs 1   # 동작 확인용
+    python src/train.py --config configs/exp05_smp_r34_v1.yaml --limit 16 --epochs 1   # 동작 확인
 
-특징
-- ROI 자르기 + 리사이즈 결과를 data/cache/ 에 한 번만 저장해 두고 재사용한다.
-  (원본 1920x1080 PNG를 매 epoch 다시 읽지 않아서 학습이 훨씬 빠르다)
-- 중간에 끊겨도 같은 명령을 다시 실행하면 마지막 epoch부터 이어서 학습한다.
-- 결과: checkpoints/<name>/{best_model.pth, last_model.pth, config.yaml}
-        reports/<name>/{history.csv, config.yaml}
+- ROI를 자르고 줄인 결과는 data/cache/에 저장해 재사용 (매 epoch PNG를 다시 읽으면 느림)
+- 끊기면 last_model.pth부터 이어서 학습
+- 출력: checkpoints/<name>/, reports/<name>/
 """
 
 import argparse
@@ -42,7 +38,7 @@ SPLIT_DIR = PROJECT_ROOT / 'data/processed/splits'
 CACHE_DIR = PROJECT_ROOT / 'data/cache'
 
 
-# ---------------------------------------------------------------- 데이터
+# 데이터
 
 def load_split(split, version, size, padding, limit=None):
     """ROI 자르기 + 리사이즈한 텐서를 돌려준다. (이미지 uint8, 마스크 uint8, 정상 여부)"""
@@ -81,7 +77,7 @@ def load_split(split, version, size, padding, limit=None):
     return images, masks, is_normal
 
 
-# ---------------------------------------------------------------- 증강 (GPU에서 배치 단위)
+# 증강 (GPU, 배치 단위)
 
 def rgb_to_gray(x):
     return (0.299 * x[:, 0:1] + 0.587 * x[:, 1:2] + 0.114 * x[:, 2:3])
@@ -136,7 +132,7 @@ def augment(images, masks, cfg):
     return images.clamp(0, 1), masks
 
 
-# ---------------------------------------------------------------- 손실
+# 손실
 
 class BCEDiceLoss(nn.Module):
     """EXP 03과 같은 손실: 0.5 * BCE + 0.5 * (1 - Dice)"""
@@ -161,7 +157,7 @@ def build_loss(name):
     raise ValueError(f'알 수 없는 손실: {name}')
 
 
-# ---------------------------------------------------------------- 학습/검증
+# 학습/검증
 
 def run_validation(model, loader, criterion, device, amp):
     """픽셀 Dice 등 + 정상 이미지 중 불량 픽셀이 하나라도 찍힌 비율(ROI 해상도 기준)"""

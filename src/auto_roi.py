@@ -1,18 +1,13 @@
-"""라벨 없이 사진에서 배터리 영역(ROI)을 찾는다.
+"""라벨 없이 배터리 영역(ROI)을 찾는다. 실제 라인에는 라벨 외곽선이 없다.
 
-왜 필요한가: 학습·평가에서는 라벨의 배터리 외곽선으로 ROI를 잘랐다. 실제 라인에는 라벨이 없으므로
-추론 서버(데모)에서는 이 함수로 ROI를 찾아야 한다.
+배경은 채도가 낮고 밝다. 피복은 채도가 높거나(색 피복) 어둡다(회색 피복).
+  1) 1/4로 줄이고 max(채도, 주변보다 어두운 정도)를 Otsu로 이진화 (하한 있음)
+     채도만 쓰면 회색 피복 배터리 29개에서 실패
+  2) 세로로 긴 커널로 닫기: 인쇄 글자, 테이프, 흰 캡에서 끊긴 부분 연결
+  3) 가장 큰 덩어리 + 가로 위치가 겹치는 덩어리 (테이프로 위아래가 나뉜 경우)
+  4) 라벨 ROI와 같은 5% 여백
 
-방법 (영상처리, 학습 없음):
-  배경(흰색·밝은 회색·연보라 받침대)은 채도가 낮고 밝다. 배터리 피복은 채도가 높거나(색 피복) 어둡다(회색 피복).
-  1) 1/4로 줄인 뒤 전경 점수 = max(채도, 주변 배경보다 어두운 정도)를 Otsu로 이진화 (너무 낮게 잡히지 않게 하한을 둔다)
-     처음에는 채도만 썼는데, 회색 피복 배터리 29개에서 실패해서 어두운 정도를 추가했다.
-  2) 세로로 긴 커널로 닫기 연산 → 인쇄 글자·테이프·흰 캡 때문에 끊긴 부분을 잇는다
-  3) 가장 큰 덩어리를 고르고, 그와 가로 위치가 겹치는 덩어리를 합친다 (테이프로 위아래가 나뉜 배터리)
-  4) 원래 크기로 되돌리고 라벨 ROI와 같은 비율(5%)로 여백을 준다
-
-사용 예 (검증):
-    python src/auto_roi.py            # 전체 사진에서 라벨 ROI와 IoU 비교 → reports/auto_roi/
+    python src/auto_roi.py    # 라벨 ROI와 IoU 비교 → reports/auto_roi/
 """
 
 import argparse
@@ -35,9 +30,7 @@ def find_battery_bbox(image_bgr, padding=0.05, return_debug=False):
     h, w = image_bgr.shape[:2]
     small = cv2.resize(image_bgr, (w // SCALE, h // SCALE), interpolation=cv2.INTER_AREA)
     hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
-    # 전경 점수 = max(채도, 어두운 정도). 색 있는 피복은 채도로, 회색 피복은 어두운 정도로 잡힌다.
-    # 어두운 정도는 "주변 배경보다 얼마나 어두운가"로 잰다 (가로 방향 black-hat).
-    # 배경 자체가 어두운 회색인 사진(10월 촬영)에서 배경 전체가 잡히지 않게 하려는 것.
+    # 밝기를 그대로 쓰면 10월 사진의 회색 배경까지 잡혀서 가로 black-hat 사용
     darkness = cv2.morphologyEx(hsv[..., 2], cv2.MORPH_BLACKHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (151, 1)))
     sat = np.maximum(hsv[..., 1], darkness)
     sat = cv2.GaussianBlur(sat, (5, 5), 0)

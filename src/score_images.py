@@ -1,11 +1,8 @@
-"""이미지별 불량 점수 추출.
+"""사진별 불량 점수를 CSV로 저장한다. 점수는 원본 해상도로 복원한 확률맵에서 계산.
 
-모델 예측 확률맵(원본 해상도로 복원)에서 OK/NG 판정에 쓸 점수를 뽑아 CSV로 저장한다.
-
-사용 예:
     python src/score_images.py --exp roi_unet_224_bce_dice --split validation
 
-Test split은 최종 평가(3단계)에서만 쓴다. 실수 방지를 위해 --allow-test 없이는 실행되지 않는다.
+Test는 --allow-test가 있어야 실행된다.
 """
 
 import argparse
@@ -83,7 +80,7 @@ def main():
 
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
-    # 입력 크기와 ROI 여백은 학습 때와 같아야 한다 → 학습 config에서 읽는다
+    # 입력 크기와 ROI 여백은 학습 config와 같게
     cfg_path = PROJECT_ROOT / 'checkpoints' / args.exp / 'config.yaml'
     data_cfg = yaml.safe_load(cfg_path.read_text(encoding='utf-8'))['data'] if cfg_path.exists() else {}
     if args.size is None:

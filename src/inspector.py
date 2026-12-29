@@ -1,12 +1,8 @@
-"""배터리 외관 검사 파이프라인 (서버·데모·ONNX 비교에서 공통으로 쓴다).
+"""배터리 검사 파이프라인 (서버, 데모, ONNX 비교 공용).
 
-사진 1장 → 자동 ROI → 모델 → 확률맵 → 결함 덩어리 점수 → OK/NG
-배터리 1개(사진 여러 장) → 배터리 판정 정책(src/decision_policy.py)
-  - three_way (기본): 두 번째로 높은 사진 점수로 OK / REVIEW(작업자 재검) / NG
-  - binary          : 기존 규칙, 사진 중 하나라도 NG면 NG
-
-모델·점수·79px 기준은 configs/final_decision.yaml, 3단 판정 구간은 configs/recheck_policy.yaml을 읽는다
-(평가·분석과 서버가 같은 규칙을 쓰도록).
+사진: 자동 ROI → 모델 → 확률맵 → 최대 덩어리 면적
+배터리: decision_policy.py (three_way 기본, binary는 기존 규칙)
+기준값은 configs/final_decision.yaml, configs/recheck_policy.yaml에서 읽는다.
 """
 
 import sys
@@ -54,8 +50,7 @@ class BatteryInspector:
 
     @torch.inference_mode()
     def warmup(self, n=3):
-        """첫 요청이 느린 문제(GPU 커널 준비·메모리 할당)를 서버 시작 때 미리 치른다.
-        학원 GPU 측정: 예열 전 요청의 첫 사진 200~450ms, 이후 사진 17~77ms."""
+        """첫 요청 지연 방지 (RTX 3060에서 첫 사진 200~450ms, 이후 17~77ms)."""
         h, w = self.size
         x = torch.zeros(1, 3, h, w, device=self.device)
         for _ in range(n):
@@ -90,7 +85,7 @@ class BatteryInspector:
                                  mode='bilinear', align_corners=False)[0, 0].cpu().numpy()
         probability = np.zeros(image_bgr.shape[:2], np.float32)
         probability[y1:y2, x1:x2] = prob_roi
-        scores = image_scores(prob_roi)  # ROI 밖은 0이라 ROI만 계산해도 결과가 같고 더 빠르다
+        scores = image_scores(prob_roi)  # ROI 밖은 0이라 결과가 같다
         t3 = time.perf_counter()
 
         score = scores[self.score_key]
@@ -116,7 +111,7 @@ class BatteryInspector:
 
 
 def aggregate(image_results, policy, binary_policy):
-    """사진별 결과 → 배터리 판정. 사진별 decision(79px 기준 OK/NG)은 그대로 두고 배터리 단위만 정책으로 정한다."""
+    """사진별 결과 → 배터리 판정. 사진별 decision은 79px 기준 그대로."""
     scores = [r['score'] for r in image_results if 'score' in r]
     n_no_battery = sum(r['decision'] == 'NO_BATTERY' for r in image_results)
     decision, reason, info = policy.decide(scores, n_no_battery)
@@ -125,13 +120,13 @@ def aggregate(image_results, policy, binary_policy):
     if policy.name == 'three_way':
         out['review_band_px'] = list(policy.review_band)
     if policy.name != 'binary':
-        # 기존 규칙으로는 어떻게 나왔을지 같이 남긴다 (운영 중 두 규칙 비교용)
+        # 두 규칙 비교용
         out['binary_decision'] = binary_policy.decide(scores, n_no_battery)[0]
     return out
 
 
 def draw_overlay(image_bgr, probability, result):
-    """ROI 상자 + 예측 결함(빨강 반투명) + 판정 문구. ROI 부분만 잘라서 돌려준다."""
+    """ROI만 잘라 예측 결함(빨강)과 판정을 표시한다."""
     if probability is None:
         return image_bgr
     x1, y1, x2, y2 = result['roi']

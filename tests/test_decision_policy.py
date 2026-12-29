@@ -1,9 +1,4 @@
-"""3단 판정 정책 테스트.
-
-1) 경계값: REVIEW는 [39.5, 158), NG는 158 이상 (src/recheck_policy.py의 three_way와 같은 경계)
-2) 재현: 서버가 쓰는 decide()를 ROI 흔들기 점수(reports/recheck_policy/roi_jitter)에 그대로 적용하면
-   docs/recheck_policy_results.md 5절 수치(미검 0.27, 과검 1.0, 재검률 1.8%)가 나와야 한다.
-"""
+"""3단 판정 테스트: 경계값, ROI 흔들기 결과(미검 0.27, 과검 1.0, 재검률 1.8%) 재현."""
 
 import sys
 from pathlib import Path
@@ -75,7 +70,7 @@ def test_reproduces_roi_jitter_result():
         rounds.append((miss, over, review))
     r = pd.DataFrame(rounds, columns=['miss', 'over', 'review'])
     assert len(r) == 11
-    # docs/recheck_policy_results.md 5절 / reports/recheck_policy/roi_jitter/summary.json "picked"
+    # docs/recheck_policy_results.md 4절 / reports/recheck_policy/roi_jitter/summary.json "picked"
     assert r['miss'].mean() == pytest.approx(0.2727, abs=1e-3)
     assert r['over'].mean() == pytest.approx(1.0)
     assert r['review'].mean() / 114 == pytest.approx(0.01834, abs=1e-4)

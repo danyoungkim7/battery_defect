@@ -1,12 +1,10 @@
-"""배터리 단위 판정 정책 (torch 없이 동작: 서버·분석·테스트가 같은 함수를 쓴다).
+"""배터리 단위 판정 규칙. 테스트와 서버에서 같이 쓰므로 torch를 import하지 않는다.
 
-두 가지 정책:
-- binary    : 기존 규칙. 사진 중 하나라도 score >= 79 이면 NG (configs/final_decision.yaml)
-- three_way : 3단 판정. 두 번째로 높은 사진 점수 s2로
-              s2 < 79/k → OK,  s2 >= 79*k → NG,  그 사이 → REVIEW (작업자 재검)
-              (configs/recheck_policy.yaml, docs/recheck_policy_results.md 5절)
+- binary    : 사진 중 하나라도 79px 이상이면 NG (configs/final_decision.yaml)
+- three_way : 두 번째로 높은 점수 s2 기준 (configs/recheck_policy.yaml)
+              s2 < 79/k → OK, 79/k <= s2 < 79*k → REVIEW, s2 >= 79*k → NG
 
-three_way 경계는 src/recheck_policy.py의 three_way()와 같다: REVIEW는 [lo, hi), NG는 hi 이상.
+경계 처리는 recheck_policy.py의 three_way()와 같다.
 """
 
 from dataclasses import dataclass
@@ -61,7 +59,7 @@ class DecisionPolicy:
                 return 'REVIEW', f'두 번째 점수 {second:g}px가 재검 구간 [{lo:g}, {hi:g})', info
             return 'OK', f'두 번째 점수 {second:g}px < {lo:g}px', info
 
-        # 점수를 낸 사진이 2장 미만: 두 번째 점수를 정할 수 없어 자동 OK/NG를 내지 않는다
+        # 2장 미만이면 두 번째 점수가 없다. 1장이고 하한 미만일 때만 OK
         if n_no_battery or (first is not None and first >= lo):
             return 'REVIEW', f'점수를 낸 사진이 {len(scores)}장뿐 (2장 기준 정책 적용 불가) → 작업자 확인', info
         if first is None:

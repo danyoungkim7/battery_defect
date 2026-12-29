@@ -1,15 +1,12 @@
-"""이미지 점수로 OK/NG 판정 기준을 정하고 미검·과검을 분석한다.
+"""사진 점수로 OK/NG 기준별 미검·과검을 계산한다. 점수 >= 기준이면 NG.
 
-입력: reports/<exp>/image_scores_<split>.csv (src/score_images.py 결과)
-출력: reports/<exp>/decision/ 아래 CSV와 그림
+입력: reports/<exp>/image_scores_<split>.csv (score_images.py)
+출력: reports/<exp>/decision/
 
-판정 규칙: 점수 >= 기준값 이면 NG.
-- 미검률(image_miss): 불량 이미지 중 OK로 판정된 비율
-- 과검률(image_overkill): 정상 이미지 중 NG로 판정된 비율
-- 배터리 미검률(battery_miss): 불량 이미지가 하나라도 있는 배터리 중,
-  어떤 이미지도 NG로 판정되지 않은 배터리 비율
+- image_miss: 불량 사진 중 OK 비율
+- image_overkill: 정상 사진 중 NG 비율
+- battery_miss: 불량 배터리 중 NG 사진이 하나도 없는 비율
 
-사용 예:
     python src/decision_analysis.py --exp roi_unet_224_bce_dice --split validation
 """
 
@@ -39,7 +36,7 @@ SIZE_LABELS = ['<0.1%', '0.1-0.5%', '0.5-1%', '>1%']
 
 
 def candidate_thresholds(values):
-    """점수 값 자체를 기준 후보로 쓴다 (모든 동작점을 빠짐없이 탐색)."""
+    """점수 값 자체를 기준 후보로 쓴다."""
     v = np.unique(values)
     return v[v > 0]
 
@@ -60,7 +57,7 @@ def metrics_at(df, score, t):
     out['battery_miss'] = float((~flagged[has_defect]).mean())
     out['missed_batteries'] = int((~flagged[has_defect]).sum())
 
-    # 정상 사진 출처별 과검률 (촬영 회차·배터리 상태 차이를 외웠는지 확인용)
+    # 정상 사진 출처별 과검률 (촬영일 편향 확인)
     # selected_3000: 9월 촬영, 다른 각도에 결함이 있는 배터리의 정상 각도 사진이 대부분
     # aihub_vs_normal: 10월 촬영, 모든 사진이 정상인 배터리
     if 'source' in df:

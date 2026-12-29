@@ -1,22 +1,13 @@
-"""최종 평가: configs/final_decision.yaml의 모델·판정 규칙을 그대로 적용한다 (기준값을 다시 찾지 않는다).
+"""configs/final_decision.yaml의 모델과 기준으로 최종 평가한다. 기준값은 다시 찾지 않는다.
 
-사용 예:
-    python src/final_evaluate.py --split test --allow-test          # 3단계: Test 한 번만
-    python src/final_evaluate.py --split validation                 # Validation에서 같은 규칙 확인
-    python src/final_evaluate.py --split validation --exp roi_unet_224_bce_dice --limit 20   # 동작 확인용
+    python src/final_evaluate.py --split validation
+    python src/final_evaluate.py --split test --allow-test
+    python src/final_evaluate.py --split validation --exp roi_unet_224_bce_dice --limit 20   # 동작 확인
 
-결과: reports/<모델>/final_<split>/
-    summary.md               사람이 읽는 요약 (포트폴리오에 그대로 옮길 수 있게)
-    summary.json             숫자 요약
-    image_results.csv        사진별 점수·판정·픽셀 tp/fp/fn
-    battery_results.csv      배터리별 판정
-    category_metrics.csv     결함 유형별 IoU·Dice·Precision·Recall·사진 미검률
-    size_metrics.csv         결함 크기별 같은 지표
-    cost_sensitivity.csv     고정 기준에서 비용 비율·불량률별 기대 손실
-    gallery/                 실패 사례(미검·과검)와 정상 판정 예시 이미지
-                             초록 선 = 정답 결함, 빨강 = 모델 예측(p≥0.5)
+출력: reports/<모델>/final_<split>/ (요약, 사진·배터리별 결과, 유형·크기별 지표, 비용 민감도)
+gallery/: 초록 선 = 정답, 빨강 = 예측(p≥0.5)
 
-Test는 한 번만: 결과 폴더가 이미 있으면 --force-rerun 없이는 다시 실행하지 않는다.
+Test 결과 폴더가 이미 있으면 --force-rerun 없이는 멈춘다.
 """
 
 import argparse
