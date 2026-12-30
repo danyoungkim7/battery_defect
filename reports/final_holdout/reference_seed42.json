@@ -1,0 +1,7 @@
+{
+ "dice": 0.6454967577286779,
+ "recall": 0.751149872016156,
+ "precision": 0.5658999965050465,
+ "missed_small_photos": 9,
+ "not_located_small_photos": 28
+}
